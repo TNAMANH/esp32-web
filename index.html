@@ -76,6 +76,7 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
 </div>
 <div class="strip">
   <div class="kpis">
+    <div><b id="vPos">–</b><span>Tọa độ ESP32 (vĩ độ, kinh độ)</span></div>
     <div><b id="vErr">–</b><span>Sai số ESP32, m</span></div>
     <div><b id="vSrv">–</b><span>Sai số server thầy, m</span></div>
     <div><b id="vLat">–</b><span>Độ trễ, ms</span></div>
@@ -191,29 +192,36 @@ if (ofm) {
   });
 }
 const covLayer = L.layerGroup();
+/* Vệt đường đi + chấm thô: TẮT mặc định (chỉ hiện điểm hiện tại kèm tọa độ). Bật lại ở nút chọn lớp. */
+const trails = L.layerGroup();
 /* Kết quả server định vị của thầy (ESP32 gửi MAC qua TCP, đăng lại lên topic <tiền tố>/srv) */
 const srvLayer = L.layerGroup().addTo(map);
-const srvLine = L.polyline([], { color: '#009c9c', weight: 3 }).addTo(srvLayer);
-const srvDots = L.layerGroup().addTo(srvLayer);
+const srvLine = L.polyline([], { color: '#009c9c', weight: 3 }).addTo(trails);
+const srvDots = L.layerGroup().addTo(trails);
 const srvNow = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#009c9c', fillOpacity: 1 });
-const layersCtl = L.control.layers(baseMaps, { 'Vùng có dữ liệu WiGLE (bảng AP)': covLayer, 'Server thầy': srvLayer }).addTo(map);
+const layersCtl = L.control.layers(baseMaps, { 'Vệt đường đi & chấm thô': trails, 'Vùng có dữ liệu WiGLE (bảng AP)': covLayer, 'Server thầy': srvLayer }).addTo(map);
 /* Vẽ toàn bộ AP trong bảng (ap_db.json cạnh trang) để biết chỗ đang đứng có nằm trong vùng dữ liệu không.
    Chỉ chạy khi mở qua http://localhost hoặc HTTPS (file:// không cho fetch). */
 fetch('ap_db.json').then(r => r.json()).then(db => {
   const rnd = L.canvas({ padding: .5 });
   for (const [, la, lo] of db) L.circleMarker([la, lo], { renderer: rnd, radius: 2, stroke: false, fillColor: '#7a3cff', fillOpacity: .35 }).addTo(covLayer);
-  covLayer.addTo(map);
-  log(`Đã nạp bảng AP: ${db.length} điểm (chấm tím). Nếu chỗ bạn đứng không có chấm tím thì ESP32 không thể định vị đúng ở đó.`);
+  log(`Đã nạp bảng AP: ${db.length} điểm (lớp "Vùng có dữ liệu WiGLE", chấm tím). Nếu chỗ bạn đứng không có chấm tím thì ESP32 không thể định vị đúng ở đó.`);
 }).catch(() => log('Không đọc được ap_db.json (mở trang qua http://localhost:8000 để xem vùng dữ liệu).'));
-const gpsLine = L.polyline([], { color: '#1d6fe0', weight: 4 }).addTo(map);
-const kfLine = L.polyline([], { color: '#e0245e', weight: 3 }).addTo(map);
-const estDots = L.layerGroup().addTo(map);
-const apLayer = L.layerGroup().addTo(map);
+const gpsLine = L.polyline([], { color: '#1d6fe0', weight: 4 }).addTo(trails);
+const kfLine = L.polyline([], { color: '#e0245e', weight: 3 }).addTo(trails);
+const estDots = L.layerGroup().addTo(trails);
+const apLayer = L.layerGroup().addTo(trails);
 const gpsNow = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#1d6fe0', fillOpacity: 1 });
 const kfNow = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#e0245e', fillOpacity: 1 });
 const accCircle = L.circle([0, 0], { radius: 1, color: '#e0245e', weight: 1, fillOpacity: .08 });
 let follow = true;
-const kfRawLine = L.polyline([], { color: '#e0245e', weight: 1.5, opacity: .45, dashArray: '4 5' }).addTo(map);
+const kfRawLine = L.polyline([], { color: '#e0245e', weight: 1.5, opacity: .45, dashArray: '4 5' }).addTo(trails);
+/* Nhãn tọa độ luôn hiện cạnh điểm hiện tại */
+function tip(mk, label, lat, lon) {
+  const txt = `${label}: ${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+  if (!mk.getTooltip()) mk.bindTooltip(txt, { permanent: true, direction: 'right', offset: [10, 0] });
+  else mk.setTooltipContent(txt);
+}
 
 /* ---------- Làm mượt hiển thị (CHỈ trên web, không ảnh hưởng số đo thời gian thực của ESP32) ----------
    1. Bám đường: chiếu vị trí Kalman lên đoạn đường OpenStreetMap gần nhất (<= 60 m), ưu tiên giữ nguyên con đường
@@ -348,7 +356,7 @@ function showGps(g) {
   if (g.stale) return;
   const p = [g.lat, g.lon], pts = gpsLine.getLatLngs(), last = pts[pts.length - 1];
   if (!last || last.lat !== g.lat || last.lng !== g.lon) gpsLine.addLatLng(p);
-  gpsNow.setLatLng(p).addTo(map);
+  gpsNow.setLatLng(p).addTo(map); tip(gpsNow, 'GPS', g.lat, g.lon);
 }
 
 function onPos(m) {
@@ -366,6 +374,8 @@ function onPos(m) {
     kfLine.addLatLng(shown);
     glideTo(shown);
     accCircle.setLatLng([m.klat, m.klon]).setRadius(m.acc || 30).addTo(map);
+    tip(kfNow, 'ESP32', shown[0], shown[1]);
+    $('vPos').textContent = `${shown[0].toFixed(6)}, ${shown[1].toFixed(6)}`;
     if (follow) map.panTo(m.gps && !m.gps.stale ? [m.gps.lat, m.gps.lon] : [m.klat, m.klon], { animate: false });
   } else if (follow && m.gps && !m.gps.stale) map.panTo([m.gps.lat, m.gps.lon], { animate: false });
   apLayer.clearLayers();
@@ -387,7 +397,7 @@ function onSrv(m) {
   if (m.gps) showGps(m.gps);
   $('vSrvInfo').textContent = `${m.matched ?? 0} / ${m.nsent ?? 0} · ${fmt(m.rtt_ms)}`;
   if (m.ok && Number.isFinite(m.lat)) L.circleMarker([m.lat, m.lon], { radius: 3, stroke: false, fillColor: '#009c9c', fillOpacity: .35 }).addTo(srvDots);
-  if (m.ok && Number.isFinite(m.klat)) { srvLine.addLatLng([m.klat, m.klon]); srvNow.setLatLng([m.klat, m.klon]).addTo(srvLayer); }
+  if (m.ok && Number.isFinite(m.klat)) { srvLine.addLatLng([m.klat, m.klon]); srvNow.setLatLng([m.klat, m.klon]).addTo(srvLayer); tip(srvNow, 'Server', m.klat, m.klon); }
   /* Kiểu cũ của server: trung bình đều các MAC khớp (alat/alon) -> vòng rỗng mờ để so sánh */
   if (Number.isFinite(m.alat)) L.circleMarker([m.alat, m.alon], { radius: 3, color: '#009c9c', weight: 1, opacity: .45, fill: false }).addTo(srvDots);
   if (Number.isFinite(m.aerr)) srvAvgErrs.push(m.aerr);
