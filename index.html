@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ESP32 Wardriver – thời gian thực</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1117);--ink:light-dark(#0b0b10,#e6edf3);--mut:light-dark(#5b6270,#8b949e);--line:light-dark(#e3e6ea,#30363d);--acc:#00a862;--est:#ff6a00;--kf:#e0245e;--gps:#1d6fe0}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;gap:6px;align-items:center;padding:6px 10px;padding-top:max(6px,env(safe-area-inset-top));border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
+header h1{font-size:16px;margin:0 auto 0 0;white-space:nowrap}
+.pill{padding:3px 10px;border-radius:99px;font-size:12px;background:var(--line);white-space:nowrap}
+.ok{background:var(--acc);color:#fff}.bad{background:#d1242f;color:#fff}.warn{background:#d4a72c;color:#000}
+#map{flex:1;min-height:0}
+.leg{position:absolute;left:10px;bottom:24px;z-index:500;display:flex;flex-direction:column;gap:2px;font-size:12px;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--bg) 88%,transparent);box-shadow:0 1px 4px #0003;pointer-events:none}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin-right:6px}
+.mapwrap{position:relative;flex:1;display:flex;min-height:0}
+.strip{flex:none;display:flex;align-items:stretch;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);background:var(--bg)}
+.strip .kpis{flex:1;display:flex;overflow-x:auto}
+.strip .kpis div{flex:1 0 auto;min-width:96px;padding:6px 12px;border-right:1px solid var(--line)}
+.strip b,.grid b{display:block;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.strip span,.grid span{font-size:11px;color:var(--mut);white-space:nowrap}
+.grid span{white-space:normal;display:block}
+#bOpen{flex:none;margin:6px 8px;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:0 14px 8px}
+.grid div{background:var(--bg);padding:8px 12px}
+.btn,nav button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;min-height:44px}
+.btn:focus-visible,nav button:focus-visible{outline:2px solid var(--gps);outline-offset:2px}
+#drawer{position:fixed;z-index:1000;background:var(--bg);box-shadow:0 0 24px #0005;display:flex;flex-direction:column;transition:transform .25s ease;right:0;top:0;bottom:0;width:min(520px,100vw);transform:translateX(105%)}
+#drawer.open{transform:none}
+#drawer .head{display:flex;align-items:center;gap:8px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top))}
+#drawer .head h2{font-size:17px;margin:0 auto 0 0}
+#drawer .body{overflow:auto;flex:1;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+#shade{display:none;position:fixed;inset:0;z-index:999;background:#0006;opacity:0;pointer-events:none;transition:opacity .25s}
+#shade.open{opacity:1;pointer-events:auto}
+@media (max-width:700px){
+  #drawer{top:auto;left:0;width:100%;height:80dvh;border-radius:16px 16px 0 0;transform:translateY(105%)}
+  #shade{display:block}
+  #drawer .head{padding-top:10px}
+  #drawer .head::before{content:"";position:absolute;left:50%;top:5px;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:var(--line)}
+  .leg{bottom:20px;font-size:11px;padding:4px 8px}
+  header h1{font-size:14px}
+  .pill{font-size:11px;padding:2px 8px}
+}
+@media (prefers-reduced-motion:reduce){#drawer,#shade{transition:none}}
+nav{display:flex;gap:4px;padding:4px 14px 8px;overflow-x:auto}
+nav button{white-space:nowrap}
+nav button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+section{padding:0 14px 16px}
+section[hidden]{display:none}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.scroll{overflow-x:auto}
+label{display:block;margin:10px 0 4px;font-size:13px;color:var(--mut)}
+input{font:inherit;font-size:16px;width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4px;border-radius:4px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.bar{height:14px;background:var(--kf);border-radius:3px}
+#log{font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-height:40vh;overflow:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP32 Wardriver</h1>
+  <span id="sBroker" class="pill">Broker: chưa nối</span>
+  <span id="sDev" class="pill">ESP32: ?</span>
+  <span id="sGps" class="pill">GPS: ?</span>
+</header>
+<div class="mapwrap">
+  <div id="map"></div>
+  <div class="leg"><span><i style="background:var(--gps)"></i>GPS điện thoại</span><span><i style="background:var(--kf)"></i>ESP32 (Kalman, bám đường)</span><span><i style="background:var(--est)"></i>ESP32 ước lượng thô</span><span><i style="background:#888"></i>AP đang dùng</span><span><i style="background:#7a3cff"></i>AP trong bảng WiGLE</span></div>
+</div>
+<div class="strip">
+  <div class="kpis">
+    <div><b id="vErr">–</b><span>Sai số, m</span></div>
+    <div><b id="vLat">–</b><span>Độ trễ, ms</span></div>
+    <div><b id="vN">–</b><span>AP dùng / trong bảng</span></div>
+    <div><b id="vSweep">–</b><span>Vòng quét, ms</span></div>
+    <div><b id="vMiss">–</b><span>Trễ deadline</span></div>
+  </div>
+  <button class="btn" id="bOpen" aria-controls="drawer" aria-expanded="false">Chi tiết</button>
+</div>
+
+<div id="shade"></div>
+<aside id="drawer" aria-label="Chi tiết" aria-hidden="true">
+  <div class="head"><h2>Chi tiết</h2><button class="btn" id="bClose">Đóng</button></div>
+  <div class="body">
+    <div class="grid">
+      <div><b id="vMed">–</b><span>Trung vị / P90 sai số, m</span></div>
+      <div><b id="vAp">0</b><span>WiFi khác nhau đã thấy</span></div>
+      <div><b id="vBle">0</b><span>BLE khác nhau đã thấy</span></div>
+    </div>
+    <nav role="tablist">
+      <button role="tab" data-t="tNet" aria-selected="true">Mạng thu được</button>
+      <button role="tab" data-t="tRt">Thời gian thực</button>
+      <button role="tab" data-t="tErr">Sai số</button>
+      <button role="tab" data-t="tCfg">Cài đặt & xuất file</button>
+    </nav>
+<section id="tNet">
+  <div class="scroll"><table><thead><tr><th>Loại</th><th>MAC</th><th>Tên / SSID</th><th>RSSI</th><th>Kênh</th><th>Lần</th><th>Thấy lúc</th></tr></thead><tbody id="netBody"></tbody></table></div>
+</section>
+<section id="tRt" hidden>
+  <div class="scroll"><table><thead><tr><th>Task</th><th>T (ms)</th><th>D (ms)</th><th>Số lần</th><th>C tb (µs)</th><th>C max (µs)</th><th>Jitter max (µs)</th><th>Trễ deadline</th></tr></thead><tbody id="rtBody"></tbody></table></div>
+  <p id="rtMore"></p>
+</section>
+<section id="tErr" hidden>
+  <p id="errSum">Chưa có dữ liệu. Cần GPS điện thoại gửi về ESP32 và bảng AP đã nạp.</p>
+  <div id="hist"></div>
+</section>
+<section id="tCfg" hidden>
+  <label for="cBroker">Broker MQTT (WebSocket bảo mật)</label>
+  <input id="cBroker" value="wss://broker.emqx.io:8084/mqtt">
+  <label for="cTopic">Tiền tố topic (phải trùng với firmware)</label>
+  <input id="cTopic" value="dinhvi/tran-y0fru">
+  <div class="row">
+    <button class="btn" id="bConn">Kết nối lại</button>
+    <button class="btn" id="bPhone">Gửi GPS của trình duyệt này cho ESP32</button>
+    <button class="btn" id="bFollow">Bản đồ đi theo: bật</button>
+    <button class="btn" id="bSnap">Bám đường: bật</button>
+  </div>
+  <p>Cách gửi GPS chính: app <b>GPSLogger</b> (Android) → Log to custom URL, chu kỳ 1 s, URL:<br><code id="gpsUrl">http://&lt;IP ESP32&gt;/gps?lat=%LAT&amp;lon=%LON&amp;acc=%ACC&amp;spd=%SPD&amp;t=%TIMESTAMP</code></p>
+  <div class="row">
+    <button class="btn" id="bWigle">Tải CSV dạng WiGLE</button>
+    <button class="btn" id="bPos">Tải CSV vị trí + sai số</button>
+    <button class="btn" id="bStat">Tải JSON thống kê thời gian thực</button>
+    <button class="btn" id="bClear">Xóa dữ liệu trên trang</button>
+  </div>
+  <h3>Nhật ký</h3>
+  <div id="log"></div>
+</section>
+  </div>
+</aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/mqtt@5.16.1/dist/mqtt.min.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = { get(k, d) { try { return localStorage.getItem(k) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} } };
+$('cBroker').value = store.get('wd.broker', $('cBroker').value);
+$('cTopic').value = store.get('wd.topic', $('cTopic').value);
+
+/* ---------- Bản đồ ---------- */
+const map = L.map('map').setView([21.0285, 105.8542], 15);
+/* Nền miễn phí, không cần key, không cần thẻ:
+   - Mặc định: bản đồ vector OpenFreeMap (kiểu "liberty", nhìn gần giống Google Maps), vẽ bằng MapLibre GL,
+     tên đường ưu tiên tiếng Việt (name:vi -> name).
+   - Dự phòng: Esri đường phố / vệ tinh, OpenStreetMap (OSM cần mở qua http://localhost hoặc HTTPS). */
+const esri = (svc, o = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, attribution: 'Tiles &copy; Esri', ...o });
+const baseMaps = {};
+let ofm = null;
+try {
+  if (window.maplibregl && L.maplibreGL) {
+    ofm = L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; OpenStreetMap contributors' });
+    baseMaps['Bản đồ (giống Google Maps)'] = ofm;
+  }
+} catch (e) { ofm = null; }
+baseMaps['Đường phố (Esri)'] = esri('World_Street_Map');
+baseMaps['Vệ tinh + tên đường (Esri)'] = L.layerGroup([esri('World_Imagery'), esri('Reference/World_Transportation'), esri('Reference/World_Boundaries_and_Places')]);
+baseMaps['OpenStreetMap'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+(ofm || baseMaps['Đường phố (Esri)']).addTo(map);
+if (ofm) {
+  const gl = ofm.getMaplibreMap();
+  /* Tên tiếng Việt trước, rồi tên gốc */
+  gl.once('load', () => {
+    for (const l of gl.getStyle()?.layers || []) {
+      if (l.type === 'symbol' && l.layout?.['text-field'] && !l.id.includes('shield')) {
+        try { gl.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:vi'], ['get', 'name'], ['get', 'name_int']]); } catch {}
+      }
+    }
+  });
+  /* Không có WebGL / không tải được style -> chuyển sang Esri */
+  gl.on('error', e => {
+    if (!map.hasLayer(ofm) || ofm._failed) return;
+    if (String(e?.error?.message || '').match(/style|WebGL|Failed to fetch/i)) {
+      ofm._failed = true; map.removeLayer(ofm); baseMaps['Đường phố (Esri)'].addTo(map);
+      log('Không tải được bản đồ OpenFreeMap, đã chuyển sang Esri');
+    }
+  });
+}
+const covLayer = L.layerGroup();
+const layersCtl = L.control.layers(baseMaps, { 'Vùng có dữ liệu WiGLE (bảng AP)': covLayer }).addTo(map);
+/* Vẽ toàn bộ AP trong bảng (ap_db.json cạnh trang) để biết chỗ đang đứng có nằm trong vùng dữ liệu không.
+   Chỉ chạy khi mở qua http://localhost hoặc HTTPS (file:// không cho fetch). */
+fetch('ap_db.json').then(r => r.json()).then(db => {
+  const rnd = L.canvas({ padding: .5 });
+  for (const [, la, lo] of db) L.circleMarker([la, lo], { renderer: rnd, radius: 2, stroke: false, fillColor: '#7a3cff', fillOpacity: .35 }).addTo(covLayer);
+  covLayer.addTo(map);
+  log(`Đã nạp bảng AP: ${db.length} điểm (chấm tím). Nếu chỗ bạn đứng không có chấm tím thì ESP32 không thể định vị đúng ở đó.`);
+}).catch(() => log('Không đọc được ap_db.json (mở trang qua http://localhost:8000 để xem vùng dữ liệu).'));
+const gpsLine = L.polyline([], { color: '#1d6fe0', weight: 4 }).addTo(map);
+const kfLine = L.polyline([], { color: '#e0245e', weight: 3 }).addTo(map);
+const estDots = L.layerGroup().addTo(map);
+const apLayer = L.layerGroup().addTo(map);
+const gpsNow = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#1d6fe0', fillOpacity: 1 });
+const kfNow = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#e0245e', fillOpacity: 1 });
+const accCircle = L.circle([0, 0], { radius: 1, color: '#e0245e', weight: 1, fillOpacity: .08 });
+let follow = true;
+const kfRawLine = L.polyline([], { color: '#e0245e', weight: 1.5, opacity: .45, dashArray: '4 5' }).addTo(map);
+
+/* ---------- Làm mượt hiển thị (CHỈ trên web, không ảnh hưởng số đo thời gian thực của ESP32) ----------
+   1. Bám đường: chiếu vị trí Kalman lên đoạn đường OpenStreetMap gần nhất (<= 60 m), ưu tiên giữ nguyên con đường
+      đang đi (phạt 15 m khi đổi đường) để không nhảy qua lại giữa hai phố song song. Dữ liệu đường lấy miễn phí
+      từ Overpass API, bán kính 2 km quanh vị trí, tải lại khi đi xa hơn 1,2 km.
+   2. Trượt mượt: chấm đỏ di chuyển dần tới vị trí mới trong 0,9 s thay vì nhảy mỗi giây. */
+let snapOn = true, roads = [], roadCenter = null, roadLoading = false, prevWay = null;
+const kxy = lat => [111320 * Math.cos(lat * Math.PI / 180), 110574];
+const distM = (a, b) => { const [kx, ky] = kxy(a[0]); return Math.hypot((b[1] - a[1]) * kx, (b[0] - a[0]) * ky); };
+async function loadRoads(lat, lon) {
+  if (roadLoading) return;
+  roadLoading = true; roadCenter = [lat, lon];
+  const q = `[out:json][timeout:25];way(around:2000,${lat.toFixed(5)},${lon.toFixed(5)})[highway~"^(trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|footway|path|steps|track)$"];out geom;`;
+  try {
+    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) });
+    const j = await r.json(), segs = [];
+    for (const w of j.elements || []) for (let i = 1; i < (w.geometry || []).length; i++) {
+      const a = w.geometry[i - 1], b = w.geometry[i];
+      segs.push([w.id, a.lat, a.lon, b.lat, b.lon]);
+    }
+    roads = segs;
+    log(`Đã tải ${segs.length} đoạn đường OpenStreetMap để bám đường`);
+  } catch (e) {
+    log('Không tải được bản đồ đường (Overpass), tạm hiện vị trí chưa bám đường');
+    setTimeout(() => { roadCenter = null }, 60000);
+  } finally { roadLoading = false; }
+}
+function snap(lat, lon) {
+  if (!roadCenter || distM(roadCenter, [lat, lon]) > 1200) loadRoads(lat, lon);
+  if (!roads.length) return null;
+  const [kx, ky] = kxy(lat);
+  let best = null, bs = Infinity;
+  for (const [id, a1, o1, a2, o2] of roads) {
+    const ax = (o1 - lon) * kx, ay = (a1 - lat) * ky, dx = (o2 - o1) * kx, dy = (a2 - a1) * ky, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(px, py);
+    if (d > 60) continue;
+    const sc = d + (prevWay !== null && id !== prevWay ? 15 : 0);
+    if (sc < bs) { bs = sc; best = [lat + py / ky, lon + px / kx, id]; }
+  }
+  if (best) prevWay = best[2];
+  return best;
+}
+let dispPos = null, anim = 0;
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function glideTo(p) {
+  kfNow.addTo(map);
+  if (!dispPos || still) { dispPos = p; kfNow.setLatLng(p); return; }
+  const from = dispPos, t0 = performance.now(), T = 900;
+  cancelAnimationFrame(anim);
+  const step = now => {
+    const k = Math.min(1, (now - t0) / T), e = k * (2 - k);
+    dispPos = [from[0] + (p[0] - from[0]) * e, from[1] + (p[1] - from[1]) * e];
+    kfNow.setLatLng(dispPos);
+    if (k < 1) anim = requestAnimationFrame(step);
+  };
+  anim = requestAnimationFrame(step);
+}
+
+/* ---------- Dữ liệu ---------- */
+const nets = new Map();          // mac -> {type, mac, name, rssi, ch, auth, n, last, best, lat, lon}
+const wigleRows = [];            // các bản ghi đã có GPS, để xuất CSV dạng WiGLE
+const posRows = [];              // mỗi tin pos
+const errs = [];                 // sai số Kalman
+let lastStat = null, lastMsgAt = 0, devIp = null, phoneWatch = null, client = null;
+
+function log(s) { const d = $('log'); d.textContent = new Date().toLocaleTimeString() + '  ' + s + '\n' + d.textContent.slice(0, 8000); }
+function pill(el, txt, cls) { el.textContent = txt; el.className = 'pill ' + (cls || ''); }
+function pct(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
+const fmt = (v, d = 0) => Number.isFinite(v) ? v.toFixed(d) : '–';
+const ts = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` };
+function chToFreq(ch) { return ch === 14 ? 2484 : 2407 + 5 * ch; }
+
+/* ---------- MQTT ---------- */
+function connect() {
+  const url = $('cBroker').value.trim(), pre = $('cTopic').value.trim();
+  store.set('wd.broker', url); store.set('wd.topic', pre);
+  if (client) client.end(true);
+  pill($('sBroker'), 'Broker: đang nối…', 'warn');
+  client = mqtt.connect(url, { clientId: 'web-' + Math.random().toString(16).slice(2, 10), reconnectPeriod: 2000, connectTimeout: 8000 });
+  client.on('connect', () => { pill($('sBroker'), 'Broker: đã nối', 'ok'); client.subscribe(pre + '/#'); log('Đã nối ' + url + ', nghe ' + pre + '/#'); });
+  client.on('reconnect', () => pill($('sBroker'), 'Broker: nối lại…', 'warn'));
+  client.on('offline', () => pill($('sBroker'), 'Broker: mất kết nối', 'bad'));
+  client.on('error', e => log('Lỗi MQTT: ' + e.message));
+  client.on('message', (topic, buf) => {
+    const leaf = topic.slice(pre.length + 1), txt = buf.toString();
+    if (leaf === 'status') { pill($('sDev'), 'ESP32: ' + (txt === 'online' ? 'trực tuyến' : 'ngoại tuyến'), txt === 'online' ? 'ok' : 'bad'); return; }
+    if (leaf === 'gps_in') return;
+    let m; try { m = JSON.parse(txt) } catch { log('JSON lỗi ở ' + topic); return; }
+    lastMsgAt = Date.now();
+    if (leaf === 'scan') onScan(m); else if (leaf === 'pos') onPos(m); else if (leaf === 'stat') onStat(m);
+  });
+}
+
+/* Đồng hồ máy xem web có thể lệch vài giây so với ESP32 (NTP). Ước lượng độ lệch = độ trễ nhỏ nhất
+   trong 60 s gần nhất (coi tin nhanh nhất có trễ ~0) rồi trừ đi. Hiện cả số thô để kiểm tra. */
+const latHist = [];
+function latency(m) {
+  if (!m.sync) { $('vLat').textContent = 'ESP32 chưa có giờ'; return; }
+  const now = Date.now(), raw = now - m.t;
+  latHist.push([now, raw]);
+  while (latHist.length && now - latHist[0][0] > 60000) latHist.shift();
+  const off = Math.min(...latHist.map(x => x[1]));
+  /* Hiện ngay từ tin đầu tiên; độ lệch được tinh chỉnh dần khi có thêm tin */
+  $('vLat').textContent = Math.abs(off) > 1500 ? `${fmt(raw - off)} (thô ${fmt(raw)})` : fmt(raw);
+  $('vLat').title = `Ước lượng lệch đồng hồ ${fmt(off)} ms từ ${latHist.length} tin trong 60 s gần nhất`;
+  return raw;
+}
+
+function onScan(m) {
+  latency(m);
+  const g = m.gps, t = m.sync ? m.t : Date.now();
+  const add = (type, mac, name, rssi, ch, auth) => {
+    let e = nets.get(mac);
+    if (!e) { e = { type, mac, name, n: 0, best: -999 }; nets.set(mac, e); }
+    if (name) e.name = name;
+    Object.assign(e, { rssi, ch, auth, last: t }); e.n++;
+    if (rssi > e.best && g && !g.stale) { e.best = rssi; e.lat = g.lat; e.lon = g.lon; }
+    if (g && !g.stale) wigleRows.push([mac, name || '', auth || (type === 'BLE' ? 'Misc [LE]' : ''), ts(t), ch || 0, rssi, g.lat, g.lon, 0, g.acc, type]);
+  };
+  for (const [mac, rssi, ch, ssid, auth] of m.w || []) add('WIFI', mac, ssid, rssi, ch, auth);
+  for (const [mac, rssi, name] of m.b || []) add('BLE', mac, name, rssi, 0, '');
+  if (g) showGps(g);
+  $('vAp').textContent = [...nets.values()].filter(e => e.type === 'WIFI').length;
+  $('vBle').textContent = [...nets.values()].filter(e => e.type === 'BLE').length;
+  drawNets();
+}
+
+function showGps(g) {
+  pill($('sGps'), `GPS: ±${fmt(g.acc)} m, ${fmt(g.age)} ms`, g.stale ? 'bad' : 'ok');
+  if (g.stale) return;
+  const p = [g.lat, g.lon], pts = gpsLine.getLatLngs(), last = pts[pts.length - 1];
+  if (!last || last.lat !== g.lat || last.lng !== g.lon) gpsLine.addLatLng(p);
+  gpsNow.setLatLng(p).addTo(map);
+}
+
+function onPos(m) {
+  latency(m);
+  if (m.gps) showGps(m.gps);
+  $('vN').textContent = m.ok ? `${m.n ?? 0} / ${m.nk ?? 0}` : `${m.n ?? 0} / ${m.nk ?? 0} · không đủ AP`;
+  $('vN').title = `ESP32 thấy ${m.nseen ?? 0} WiFi, ${m.nk ?? 0} cái có trong bảng WiGLE`;
+  posRows.push(m);
+  if (m.ok) L.circleMarker([m.lat, m.lon], { radius: 3, stroke: false, fillColor: '#ff6a00', fillOpacity: .7 }).addTo(estDots);
+  if (m.ok && m.klat) {
+    kfRawLine.addLatLng([m.klat, m.klon]);
+    const sn = snapOn ? snap(m.klat, m.klon) : null;
+    const shown = sn ? [sn[0], sn[1]] : [m.klat, m.klon];
+    if (sn) { m.slat = +sn[0].toFixed(7); m.slon = +sn[1].toFixed(7); }
+    kfLine.addLatLng(shown);
+    glideTo(shown);
+    accCircle.setLatLng([m.klat, m.klon]).setRadius(m.acc || 30).addTo(map);
+    if (follow) map.panTo(m.gps && !m.gps.stale ? [m.gps.lat, m.gps.lon] : [m.klat, m.klon], { animate: false });
+  } else if (follow && m.gps && !m.gps.stale) map.panTo([m.gps.lat, m.gps.lon], { animate: false });
+  apLayer.clearLayers();
+  if (!m.ok) { map.removeLayer(kfNow); map.removeLayer(accCircle); }
+  for (const [la, lo, r] of m.ap || []) {
+    L.circleMarker([la, lo], { radius: 4, color: '#666', weight: 1, fillColor: '#999', fillOpacity: .8 }).bindTooltip(r + ' dBm').addTo(apLayer);
+    if (m.klat) L.polyline([[la, lo], [m.klat, m.klon]], { color: '#999', weight: 1, dashArray: '3 4' }).addTo(apLayer);
+  }
+  if (Number.isFinite(m.kerr)) {
+    errs.push(m.kerr);
+    $('vErr').textContent = fmt(m.kerr);
+    $('vMed').textContent = `${fmt(pct(errs, .5))} / ${fmt(pct(errs, .9))}`;
+    drawHist();
+  }
+}
+
+function onStat(m) {
+  lastStat = m;
+  if (m.ip && m.ip !== '0.0.0.0' && m.ip !== devIp) { devIp = m.ip; $('gpsUrl').textContent = `http://${m.ip}/gps?lat=%LAT&lon=%LON&acc=%ACC&spd=%SPD&t=%TIMESTAMP`; log('IP của ESP32: ' + m.ip); }
+  $('vSweep').textContent = fmt(m.sweep_ms);
+  $('vMiss').textContent = (m.tasks || []).reduce((a, t) => a + t.miss, 0);
+  $('rtBody').innerHTML = (m.tasks || []).map(t => `<tr><td>${esc(t.n)}</td><td>${t.T ? fmt(t.T / 1000) : 'liên tục'}</td><td>${fmt(t.D / 1000)}</td><td>${t.runs}</td><td>${t.cavg}</td><td>${t.cmax}</td><td>${t.jit}</td><td>${t.miss}</td></tr>`).join('');
+  $('rtMore').innerHTML = `U (loc + uplink, theo C max) = <b>${fmt(m.U, 4)}</b> · hàng đợi gửi bù: <b>${m.q}</b> tin · đã gửi ${m.sent}, bỏ ${m.drop} · trễ đầu-cuối max ${m.e2e_max_ms} ms · BLE ${fmt(m.ble_rate, 1)} gói/s · GPS nhận ${m.gps_n} lần, trễ mạng ${m.gps_lat_ms} ms · bảng AP ${m.db} điểm · RAM trống ${Math.round(m.heap / 1024)} KB, PSRAM ${Math.round(m.psram / 1024)} KB · chạy ${m.up_s} s`;
+}
+
+let netTimer = 0;
+function drawNets() {
+  if (netTimer) return;
+  netTimer = setTimeout(() => {
+    netTimer = 0;
+    const rows = [...nets.values()].sort((a, b) => b.last - a.last).slice(0, 150);
+    $('netBody').innerHTML = rows.map(e => `<tr><td>${e.type}</td><td>${esc(e.mac)}</td><td>${esc(e.name)}</td><td>${e.rssi}</td><td>${e.ch || ''}</td><td>${e.n}</td><td>${new Date(e.last).toLocaleTimeString()}</td></tr>`).join('');
+  }, 500);
+}
+
+function drawHist() {
+  const bins = [10, 20, 30, 50, 75, 100, 150, 200, Infinity], cnt = bins.map(() => 0);
+  for (const e of errs) cnt[bins.findIndex(b => e < b)]++;
+  const mx = Math.max(...cnt, 1);
+  $('errSum').innerHTML = `${errs.length} điểm · trung bình ${fmt(errs.reduce((a, b) => a + b, 0) / errs.length, 1)} m · trung vị ${fmt(pct(errs, .5), 1)} m · P90 ${fmt(pct(errs, .9), 1)} m. Sai số thô (chưa Kalman): trung vị ${fmt(pct(posRows.filter(p => Number.isFinite(p.err)).map(p => p.err), .5), 1)} m.`;
+  $('hist').innerHTML = bins.map((b, i) => `<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="width:90px;font-size:13px">${i ? bins[i - 1] : 0}–${b === Infinity ? '…' : b} m</span><div class="bar" style="width:${cnt[i] / mx * 70}%"></div><span style="font-size:13px">${cnt[i]}</span></div>`).join('');
+}
+
+/* ---------- GPS dự phòng từ trình duyệt (cần HTTPS) ---------- */
+$('bPhone').onclick = () => {
+  if (phoneWatch !== null) { navigator.geolocation.clearWatch(phoneWatch); phoneWatch = null; $('bPhone').textContent = 'Gửi GPS của trình duyệt này cho ESP32'; return; }
+  if (!window.isSecureContext || !navigator.geolocation) { log('Trình duyệt chỉ cho lấy GPS khi trang mở bằng HTTPS. Dùng GPSLogger hoặc mở trang qua HTTPS.'); return; }
+  phoneWatch = navigator.geolocation.watchPosition(p => {
+    const c = p.coords, msg = JSON.stringify({ lat: c.latitude, lon: c.longitude, acc: c.accuracy, spd: c.speed || 0, t: Date.now() });
+    client?.publish($('cTopic').value.trim() + '/gps_in', msg);
+  }, e => log('GPS trình duyệt lỗi: ' + e.message), { enableHighAccuracy: true, maximumAge: 0 });
+  $('bPhone').textContent = 'Dừng gửi GPS trình duyệt';
+};
+
+/* ---------- Xuất file ---------- */
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const csvq = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s };
+const stamp = () => ts(Date.now()).replace(/[-: ]/g, '');
+$('bWigle').onclick = () => {
+  const head = 'WigleWifi-1.4,appRelease=esp32-wardriver,model=ESP32-S3,release=1.0,device=ESP32-S3-N16R8,display=web,board=esp32s3,brand=Espressif\n'
+    + 'MAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type\n';
+  download(`WigleWifi_esp32_${stamp()}.csv`, head + wigleRows.map(r => r.map(csvq).join(',')).join('\n') + '\n', 'text/csv');
+};
+$('bPos').onclick = () => {
+  const cols = ['t', 'seq', 'nseen', 'nk', 'n', 'c_us', 'lat', 'lon', 'acc', 'klat', 'klon', 'slat', 'slon', 'spd', 'err', 'kerr'];
+  const rows = posRows.map(p => [...cols.map(c => p[c] ?? ''), p.gps?.lat ?? '', p.gps?.lon ?? '', p.gps?.acc ?? '', p.gps?.age ?? ''].join(','));
+  download(`pos_${stamp()}.csv`, [...cols, 'gps_lat', 'gps_lon', 'gps_acc', 'gps_age_ms'].join(',') + '\n' + rows.join('\n') + '\n', 'text/csv');
+};
+$('bStat').onclick = () => download(`rt_stats_${stamp()}.json`, JSON.stringify(lastStat, null, 2), 'application/json');
+$('bClear').onclick = () => { nets.clear(); wigleRows.length = posRows.length = errs.length = 0; gpsLine.setLatLngs([]); kfLine.setLatLngs([]); kfRawLine.setLatLngs([]); dispPos = null; estDots.clearLayers(); apLayer.clearLayers(); drawNets(); log('Đã xóa dữ liệu trên trang'); };
+$('bConn').onclick = connect;
+$('bSnap').onclick = () => { snapOn = !snapOn; prevWay = null; $('bSnap').textContent = 'Bám đường: ' + (snapOn ? 'bật' : 'tắt'); };
+$('bFollow').onclick = () => { follow = !follow; $('bFollow').textContent = 'Bản đồ đi theo: ' + (follow ? 'bật' : 'tắt'); };
+
+/* ---------- Ngăn chi tiết (phải trên máy tính, trượt từ dưới lên trên điện thoại) ---------- */
+function drawer(open) {
+  $('drawer').classList.toggle('open', open); $('shade').classList.toggle('open', open);
+  $('drawer').setAttribute('aria-hidden', !open); $('bOpen').setAttribute('aria-expanded', open);
+  if (open) $('bClose').focus();
+}
+$('bOpen').onclick = () => drawer(!$('drawer').classList.contains('open'));
+$('bClose').onclick = $('shade').onclick = () => drawer(false);
+addEventListener('keydown', e => { if (e.key === 'Escape') drawer(false); });
+addEventListener('resize', () => map.invalidateSize());
+
+/* ---------- Tab ---------- */
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
+  for (const x of document.querySelectorAll('nav button')) { x.setAttribute('aria-selected', x === b); $(x.dataset.t).hidden = x !== b; }
+};
+
+/* Cảnh báo khi ESP32 im lặng quá 5 s */
+setInterval(() => { if (lastMsgAt && Date.now() - lastMsgAt > 5000) pill($('sDev'), `ESP32: im lặng ${Math.round((Date.now() - lastMsgAt) / 1000)} s`, 'bad'); }, 1000);
+addEventListener('beforeunload', e => { if (wigleRows.length) { e.preventDefault(); e.returnValue = '' } });
+connect();
+}
+</script>
+</body>
+</html>
