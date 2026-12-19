@@ -72,13 +72,12 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
 </header>
 <div class="mapwrap">
   <div id="map"></div>
-  <div class="leg"><span><i style="background:var(--gps)"></i>GPS điện thoại</span><span><i style="background:var(--kf)"></i>ESP32 (Kalman, bám đường)</span><span><i style="background:var(--est)"></i>ESP32 ước lượng thô</span><span><i style="background:#888"></i>AP đang dùng</span><span><i style="background:#7a3cff"></i>AP trong bảng WiGLE</span><span><i style="background:var(--srv)"></i>Server thầy (Kalman)</span></div>
+  <div class="leg"><span><i style="background:var(--gps)"></i>GPS điện thoại</span><span><i style="background:var(--kf)"></i>ESP32 (Kalman, bám đường)</span><span><i style="background:var(--est)"></i>ESP32 ước lượng thô</span><span><i style="background:#888"></i>AP đang dùng</span><span><i style="background:#7a3cff"></i>AP trong bảng WiGLE</span></div>
 </div>
 <div class="strip">
   <div class="kpis">
     <div><b id="vPos">–</b><span>Tọa độ ESP32 (vĩ độ, kinh độ)</span></div>
     <div><b id="vErr">–</b><span>Sai số ESP32, m</span></div>
-    <div><b id="vSrv">–</b><span>Sai số server thầy, m</span></div>
     <div><b id="vLat">–</b><span>Độ trễ, ms</span></div>
     <div><b id="vN">–</b><span>AP dùng / trong bảng</span></div>
     <div><b id="vSweep">–</b><span>Vòng quét, ms</span></div>
@@ -95,9 +94,8 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
       <div><b id="vMed">–</b><span>Trung vị / P90 sai số, m</span></div>
       <div><b id="vAp">0</b><span>WiFi khác nhau đã thấy</span></div>
       <div><b id="vBle">0</b><span>BLE khác nhau đã thấy</span></div>
-      <div><b id="vSrvMed">–</b><span>Server thầy: trung vị / P90 sai số (Kalman), m</span></div>
-      <div><b id="vSrvRaw">–</b><span>Server thầy: trung vị sai số thô, có trọng số RSSI / trung bình đều kiểu cũ, m</span></div>
-      <div><b id="vSrvInfo">–</b><span>Server thầy: MAC khớp / gửi · RTT ms</span></div>
+      <div><b id="vSrc">–</b><span>Nguồn tọa độ AP: server thầy / bảng ESP32</span></div>
+
     </div>
     <nav role="tablist">
       <button role="tab" data-t="tNet" aria-selected="true">Mạng thu được</button>
@@ -131,7 +129,6 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
   <div class="row">
     <button class="btn" id="bWigle">Tải CSV dạng WiGLE</button>
     <button class="btn" id="bPos">Tải CSV vị trí + sai số</button>
-    <button class="btn" id="bSrv">Tải CSV server thầy</button>
     <button class="btn" id="bStat">Tải JSON thống kê thời gian thực</button>
     <button class="btn" id="bClear">Xóa dữ liệu trên trang</button>
   </div>
@@ -194,12 +191,7 @@ if (ofm) {
 const covLayer = L.layerGroup();
 /* Vệt đường đi + chấm thô: TẮT mặc định (chỉ hiện điểm hiện tại kèm tọa độ). Bật lại ở nút chọn lớp. */
 const trails = L.layerGroup();
-/* Kết quả server định vị của thầy (ESP32 gửi MAC qua TCP, đăng lại lên topic <tiền tố>/srv) */
-const srvLayer = L.layerGroup().addTo(map);
-const srvLine = L.polyline([], { color: '#009c9c', weight: 3 }).addTo(trails);
-const srvDots = L.layerGroup().addTo(trails);
-const srvNow = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#009c9c', fillOpacity: 1 });
-const layersCtl = L.control.layers(baseMaps, { 'Vệt đường đi & chấm thô': trails, 'Vùng có dữ liệu WiGLE (bảng AP)': covLayer, 'Server thầy': srvLayer }).addTo(map);
+const layersCtl = L.control.layers(baseMaps, { 'Vệt đường đi & chấm thô': trails, 'Vùng có dữ liệu WiGLE (bảng AP)': covLayer }).addTo(map);
 /* Vẽ toàn bộ AP trong bảng (ap_db.json cạnh trang) để biết chỗ đang đứng có nằm trong vùng dữ liệu không.
    Chỉ chạy khi mở qua http://localhost hoặc HTTPS (file:// không cho fetch). */
 fetch('ap_db.json').then(r => r.json()).then(db => {
@@ -286,7 +278,6 @@ const nets = new Map();          // mac -> {type, mac, name, rssi, ch, auth, n, 
 const wigleRows = [];            // các bản ghi đã có GPS, để xuất CSV dạng WiGLE
 const posRows = [];              // mỗi tin pos
 const errs = [];                 // sai số Kalman
-const srvRows = [], srvErrs = [], srvRawErrs = [], srvAvgErrs = [];
 let lastStat = null, lastMsgAt = 0, devIp = null, phoneWatch = null, client = null;
 
 function log(s) { const d = $('log'); d.textContent = new Date().toLocaleTimeString() + '  ' + s + '\n' + d.textContent.slice(0, 8000); }
@@ -313,7 +304,7 @@ function connect() {
     if (leaf === 'gps_in') return;
     let m; try { m = JSON.parse(txt) } catch { log('JSON lỗi ở ' + topic); return; }
     lastMsgAt = Date.now();
-    if (leaf === 'scan') onScan(m); else if (leaf === 'pos') onPos(m); else if (leaf === 'stat') onStat(m); else if (leaf === 'srv') onSrv(m);
+    if (leaf === 'scan') onScan(m); else if (leaf === 'pos') onPos(m); else if (leaf === 'stat') onStat(m);
   });
 }
 
@@ -365,6 +356,7 @@ function onPos(m) {
   $('vN').textContent = m.ok ? `${m.n ?? 0} / ${m.nk ?? 0}` : `${m.n ?? 0} / ${m.nk ?? 0} · không đủ AP`;
   $('vN').title = `ESP32 thấy ${m.nseen ?? 0} WiFi, ${m.nk ?? 0} cái có trong bảng WiGLE`;
   posRows.push(m);
+  if (m.nsrv !== undefined || m.ntab !== undefined) $('vSrc').textContent = `${m.nsrv ?? 0} / ${m.ntab ?? 0}`;
   if (m.ok) L.circleMarker([m.lat, m.lon], { radius: 3, stroke: false, fillColor: '#ff6a00', fillOpacity: .7 }).addTo(estDots);
   if (m.ok && m.klat) {
     kfRawLine.addLatLng([m.klat, m.klon]);
@@ -380,8 +372,8 @@ function onPos(m) {
   } else if (follow && m.gps && !m.gps.stale) map.panTo([m.gps.lat, m.gps.lon], { animate: false });
   apLayer.clearLayers();
   if (!m.ok) { map.removeLayer(kfNow); map.removeLayer(accCircle); }
-  for (const [la, lo, r] of m.ap || []) {
-    L.circleMarker([la, lo], { radius: 4, color: '#666', weight: 1, fillColor: '#999', fillOpacity: .8 }).bindTooltip(r + ' dBm').addTo(apLayer);
+  for (const [la, lo, r, src] of m.ap || []) {
+    L.circleMarker([la, lo], { radius: 4, color: '#666', weight: 1, fillColor: src === 1 ? '#009c9c' : '#999', fillOpacity: .8 }).bindTooltip(`${r} dBm · ${src === 1 ? 'server thầy' : 'bảng ESP32'}`).addTo(apLayer);
     if (m.klat) L.polyline([[la, lo], [m.klat, m.klon]], { color: '#999', weight: 1, dashArray: '3 4' }).addTo(apLayer);
   }
   if (Number.isFinite(m.kerr)) {
@@ -390,22 +382,6 @@ function onPos(m) {
     $('vMed').textContent = `${fmt(pct(errs, .5))} / ${fmt(pct(errs, .9))}`;
     drawHist();
   }
-}
-
-function onSrv(m) {
-  srvRows.push(m);
-  if (m.gps) showGps(m.gps);
-  $('vSrvInfo').textContent = `${m.matched ?? 0} / ${m.nsent ?? 0} · ${fmt(m.rtt_ms)}`;
-  if (m.ok && Number.isFinite(m.lat)) L.circleMarker([m.lat, m.lon], { radius: 3, stroke: false, fillColor: '#009c9c', fillOpacity: .35 }).addTo(srvDots);
-  if (m.ok && Number.isFinite(m.klat)) { srvLine.addLatLng([m.klat, m.klon]); srvNow.setLatLng([m.klat, m.klon]).addTo(srvLayer); tip(srvNow, 'Server', m.klat, m.klon); }
-  /* Kiểu cũ của server: trung bình đều các MAC khớp (alat/alon) -> vòng rỗng mờ để so sánh */
-  if (Number.isFinite(m.alat)) L.circleMarker([m.alat, m.alon], { radius: 3, color: '#009c9c', weight: 1, opacity: .45, fill: false }).addTo(srvDots);
-  if (Number.isFinite(m.aerr)) srvAvgErrs.push(m.aerr);
-  if (Number.isFinite(m.err)) srvRawErrs.push(m.err);
-  if (Number.isFinite(m.kerr)) { srvErrs.push(m.kerr); $('vSrv').textContent = Number.isFinite(m.aerr) ? `${fmt(m.kerr)} (cũ ${fmt(m.aerr)})` : fmt(m.kerr); }
-  else if (!m.ok) $('vSrv').textContent = 'không khớp';
-  $('vSrvMed').textContent = `${fmt(pct(srvErrs, .5))} / ${fmt(pct(srvErrs, .9))}`;
-  $('vSrvRaw').textContent = srvAvgErrs.length ? `${fmt(pct(srvRawErrs, .5))} / cũ ${fmt(pct(srvAvgErrs, .5))}` : fmt(pct(srvRawErrs, .5));
 }
 
 function onStat(m) {
@@ -461,17 +437,12 @@ $('bWigle').onclick = () => {
   download(`WigleWifi_esp32_${stamp()}.csv`, head + wigleRows.map(r => r.map(csvq).join(',')).join('\n') + '\n', 'text/csv');
 };
 $('bPos').onclick = () => {
-  const cols = ['t', 'seq', 'nseen', 'nk', 'n', 'c_us', 'lat', 'lon', 'acc', 'klat', 'klon', 'slat', 'slon', 'spd', 'err', 'kerr'];
+  const cols = ['t', 'seq', 'nseen', 'nk', 'n', 'nsrv', 'ntab', 'c_us', 'lat', 'lon', 'acc', 'klat', 'klon', 'slat', 'slon', 'spd', 'err', 'kerr'];
   const rows = posRows.map(p => [...cols.map(c => p[c] ?? ''), p.gps?.lat ?? '', p.gps?.lon ?? '', p.gps?.acc ?? '', p.gps?.age ?? ''].join(','));
   download(`pos_${stamp()}.csv`, [...cols, 'gps_lat', 'gps_lon', 'gps_acc', 'gps_age_ms'].join(',') + '\n' + rows.join('\n') + '\n', 'text/csv');
 };
-$('bSrv').onclick = () => {
-  const cols = ['t', 'ok', 'nsent', 'matched', 'used', 'asked', 'cache', 'rtt_ms', 'acc', 'lat', 'lon', 'klat', 'klon', 'alat', 'alon', 'spd', 'err', 'kerr', 'aerr'];
-  const rows = srvRows.map(p => [...cols.map(c => p[c] ?? ''), p.gps?.lat ?? '', p.gps?.lon ?? '', p.gps?.acc ?? ''].join(','));
-  download(`srv_${stamp()}.csv`, [...cols, 'gps_lat', 'gps_lon', 'gps_acc'].join(',') + '\n' + rows.join('\n') + '\n', 'text/csv');
-};
 $('bStat').onclick = () => download(`rt_stats_${stamp()}.json`, JSON.stringify(lastStat, null, 2), 'application/json');
-$('bClear').onclick = () => { nets.clear(); wigleRows.length = posRows.length = errs.length = 0; gpsLine.setLatLngs([]); kfLine.setLatLngs([]); kfRawLine.setLatLngs([]); dispPos = null; estDots.clearLayers(); apLayer.clearLayers(); srvRows.length = srvErrs.length = srvRawErrs.length = srvAvgErrs.length = 0; srvLine.setLatLngs([]); srvDots.clearLayers(); srvLayer.removeLayer(srvNow); drawNets(); log('Đã xóa dữ liệu trên trang'); };
+$('bClear').onclick = () => { nets.clear(); wigleRows.length = posRows.length = errs.length = 0; gpsLine.setLatLngs([]); kfLine.setLatLngs([]); kfRawLine.setLatLngs([]); dispPos = null; estDots.clearLayers(); apLayer.clearLayers(); drawNets(); log('Đã xóa dữ liệu trên trang'); };
 $('bConn').onclick = connect;
 $('bSnap').onclick = () => { snapOn = !snapOn; prevWay = null; $('bSnap').textContent = 'Bám đường: ' + (snapOn ? 'bật' : 'tắt'); };
 $('bFollow').onclick = () => { follow = !follow; $('bFollow').textContent = 'Bản đồ đi theo: ' + (follow ? 'bật' : 'tắt'); };
