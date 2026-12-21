@@ -354,11 +354,26 @@ function showGps(g) {
 function onPos(m) {
   latency(m);
   if (m.gps) showGps(m.gps);
-  $('vN').textContent = m.ok ? `${m.n ?? 0} / ${m.nk ?? 0}` : `${m.n ?? 0} / ${m.nk ?? 0} · không đủ AP`;
+  $('vN').textContent = m.ok ? `${m.n ?? 0} / ${m.nk ?? 0}`
+    : `${m.n ?? 0} / ${m.nk ?? 0} · ${m.dr ? 'mất AP ' + (m.lost_s ?? 0) + ' s, đang đoán tiếp' : 'không đủ AP' + (m.lost_s ? ' ' + m.lost_s + ' s' : '')}`;
   $('vN').title = `ESP32 thấy ${m.nseen ?? 0} WiFi, ${m.nk ?? 0} cái có trong bảng WiGLE`;
   posRows.push(m);
   if (m.nsrv !== undefined || m.ntab !== undefined) $('vSrc').textContent = `${m.nsrv ?? 0} / ${m.ntab ?? 0}`;
   if (m.ok) L.circleMarker([m.lat, m.lon], { radius: 3, stroke: false, fillColor: '#ff6a00', fillOpacity: .7 }).addTo(estDots);
+  /* Mat AP: ESP32 gui vi tri Kalman doan tiep (dr) -> ve mo, vong sai so to dan; het doan tiep -> giu diem cuoi, mo han */
+  if (!m.ok && m.dr && m.klat) {
+    const p = [m.klat, m.klon];
+    glideTo(p);
+    kfNow.setStyle({ fillOpacity: .45, opacity: .6, dashArray: '3 3' });
+    accCircle.setLatLng(p).setRadius(m.kacc || 50).setStyle({ dashArray: '4 4' }).addTo(map);
+    tip(kfNow, `ESP32 (đoán tiếp, mất AP ${m.lost_s ?? 0} s)`, p[0], p[1]);
+    if (follow) map.panTo(m.gps && !m.gps.stale ? [m.gps.lat, m.gps.lon] : p, { animate: false });
+  } else if (!m.ok && dispPos) {
+    kfNow.setStyle({ fillOpacity: .2, opacity: .35, dashArray: '3 3' });
+    accCircle.setStyle({ dashArray: '4 4', fillOpacity: .03 });
+    tip(kfNow, `ESP32 (vị trí cuối, mất AP${m.lost_s ? ' ' + m.lost_s + ' s' : ''})`, dispPos[0], dispPos[1]);
+  }
+  if (m.ok) { kfNow.setStyle({ fillOpacity: 1, opacity: 1, dashArray: null }); accCircle.setStyle({ dashArray: null, fillOpacity: .08 }); }
   if (m.ok && m.klat) {
     kfRawLine.addLatLng([m.klat, m.klon]);
     const sn = snapOn ? snap(m.klat, m.klon) : null;
@@ -372,7 +387,6 @@ function onPos(m) {
     if (follow) map.panTo(m.gps && !m.gps.stale ? [m.gps.lat, m.gps.lon] : [m.klat, m.klon], { animate: false });
   } else if (follow && m.gps && !m.gps.stale) map.panTo([m.gps.lat, m.gps.lon], { animate: false });
   apLayer.clearLayers();
-  if (!m.ok) { map.removeLayer(kfNow); map.removeLayer(accCircle); }
   for (const [la, lo, r, src] of m.ap || []) {
     L.circleMarker([la, lo], { radius: 4, color: '#666', weight: 1, fillColor: src === 1 ? '#009c9c' : '#999', fillOpacity: .8 }).bindTooltip(`${r} dBm · ${src === 1 ? 'server thầy' : 'bảng ESP32'}`).addTo(apLayer);
     if (m.klat) L.polyline([[la, lo], [m.klat, m.klon]], { color: '#999', weight: 1, dashArray: '3 4' }).addTo(apLayer);
