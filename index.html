@@ -304,6 +304,7 @@ function connect() {
     if (leaf === 'gps_in') return;
     let m; try { m = JSON.parse(txt) } catch { log('JSON lỗi ở ' + topic); return; }
     lastMsgAt = Date.now();
+    if (!/trực tuyến/.test($('sDev').textContent)) pill($('sDev'), 'ESP32: trực tuyến', 'ok');
     if (leaf === 'scan') onScan(m); else if (leaf === 'pos') onPos(m); else if (leaf === 'stat') onStat(m);
   });
 }
@@ -312,7 +313,7 @@ function connect() {
    trong 60 s gần nhất (coi tin nhanh nhất có trễ ~0) rồi trừ đi. Hiện cả số thô để kiểm tra. */
 const latHist = [];
 function latency(m) {
-  if (!m.sync) { $('vLat').textContent = 'ESP32 chưa có giờ'; return; }
+  if (!m.sync) { $('vLat').textContent = 'ESP32 đang lấy giờ…'; return; }
   const now = Date.now(), raw = now - m.t;
   latHist.push([now, raw]);
   while (latHist.length && now - latHist[0][0] > 60000) latHist.shift();
