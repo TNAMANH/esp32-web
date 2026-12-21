@@ -75,7 +75,7 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
 </header>
 <div class="mapwrap">
   <div id="map"></div>
-  <div class="leg"><span><i style="background:var(--gps)"></i>GPS điện thoại</span><span><i style="background:var(--kf)"></i>ESP32 (Kalman, bám đường)</span><span><i style="background:var(--est)"></i>ESP32 ước lượng thô</span><span><i style="background:#888"></i>AP đang dùng</span><span><i style="background:#7a3cff"></i>AP trong bảng WiGLE</span></div>
+  <div class="leg"><span><i style="background:var(--gps)"></i>GPS điện thoại</span><span><i style="background:var(--kf)"></i>ESP32 (Kalman, bám đường)</span><span><i style="background:var(--est)"></i>ESP32 ước lượng thô</span><span><i style="background:#888"></i>AP đang dùng</span></div>
 </div>
 <div class="strip">
   <div class="kpis">
@@ -128,7 +128,6 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
     <button class="btn" id="bFollow">Bản đồ đi theo: bật</button>
     <button class="btn" id="bSnap">Bám đường: bật</button>
   </div>
-  <p>Cách gửi GPS chính: app <b>GPSLogger</b> (Android) → Log to custom URL, chu kỳ 1 s, URL:<br><code id="gpsUrl">http://&lt;IP ESP32&gt;/gps?lat=%LAT&amp;lon=%LON&amp;acc=%ACC&amp;spd=%SPD&amp;t=%TIMESTAMP</code></p>
   <div class="row">
     <button class="btn" id="bWigle">Tải CSV dạng WiGLE</button>
     <button class="btn" id="bPos">Tải CSV vị trí + sai số</button>
@@ -191,7 +190,6 @@ if (ofm) {
     }
   });
 }
-const covLayer = L.layerGroup();
 /* Mỗi mục chú thích = 1 lớp bật/tắt được trong nút chọn lớp.
    Mặc định chỉ hiện điểm hiện tại kèm tọa độ (GPS + ESP32); vệt đường đi và các lớp khác TẮT. */
 const sw = (c, t, dash) => `<span class="lsw" style="background:${c}${dash ? ';opacity:.6' : ''}"></span>${t}`;
@@ -205,16 +203,8 @@ const layersCtl = L.control.layers(baseMaps, {
   [sw('var(--kf)', 'ESP32 (Kalman, bám đường)')]: gKf,
   [sw('var(--est)', 'ESP32 ước lượng thô')]: gEst,
   [sw('#888', 'AP đang dùng')]: apLayer,
-  [sw('#7a3cff', 'AP trong bảng WiGLE')]: covLayer,
   [sw('linear-gradient(90deg,var(--gps) 50%,var(--kf) 50%)', 'Vệt đường đi (GPS + ESP32)')]: trails
 }).addTo(map);
-/* Vẽ toàn bộ AP trong bảng (ap_db.json cạnh trang) để biết chỗ đang đứng có nằm trong vùng dữ liệu không.
-   Chỉ chạy khi mở qua http://localhost hoặc HTTPS (file:// không cho fetch). */
-fetch('ap_db.json').then(r => r.json()).then(db => {
-  const rnd = L.canvas({ padding: .5 });
-  for (const [, la, lo] of db) L.circleMarker([la, lo], { renderer: rnd, radius: 2, stroke: false, fillColor: '#7a3cff', fillOpacity: .35 }).addTo(covLayer);
-  log(`Đã nạp bảng AP: ${db.length} điểm (lớp "Vùng có dữ liệu WiGLE", chấm tím). Nếu chỗ bạn đứng không có chấm tím thì ESP32 không thể định vị đúng ở đó.`);
-}).catch(() => log('Không đọc được ap_db.json (mở trang qua http://localhost:8000 để xem vùng dữ liệu).'));
 const gpsLine = L.polyline([], { color: '#1d6fe0', weight: 4 }).addTo(trails);
 const kfLine = L.polyline([], { color: '#e0245e', weight: 3 }).addTo(trails);
 const estLine = L.polyline([], { color: '#ff6a00', weight: 3, opacity: .85 }).addTo(gEst);   /* vet tho: 1 net lien nhu GPS thay vi cham day */
@@ -416,7 +406,7 @@ function onPos(m) {
 
 function onStat(m) {
   lastStat = m;
-  if (m.ip && m.ip !== '0.0.0.0' && m.ip !== devIp) { devIp = m.ip; $('gpsUrl').textContent = `http://${m.ip}/gps?lat=%LAT&lon=%LON&acc=%ACC&spd=%SPD&t=%TIMESTAMP`; log('IP của ESP32: ' + m.ip); }
+  if (m.ip && m.ip !== '0.0.0.0' && m.ip !== devIp) { devIp = m.ip; log('IP của ESP32: ' + m.ip); }
   $('vSweep').textContent = fmt(m.sweep_ms);
   $('vMiss').textContent = (m.tasks || []).reduce((a, t) => a + t.miss, 0);
   $('rtBody').innerHTML = (m.tasks || []).map(t => `<tr><td>${esc(t.n)}</td><td>${t.T ? fmt(t.T / 1000) : 'liên tục'}</td><td>${fmt(t.D / 1000)}</td><td>${t.runs}</td><td>${t.cavg}</td><td>${t.cmax}</td><td>${t.jit}</td><td>${t.miss}</td></tr>`).join('');
@@ -444,7 +434,7 @@ function drawHist() {
 /* ---------- GPS dự phòng từ trình duyệt (cần HTTPS) ---------- */
 $('bPhone').onclick = () => {
   if (phoneWatch !== null) { navigator.geolocation.clearWatch(phoneWatch); phoneWatch = null; $('bPhone').textContent = 'Gửi GPS của trình duyệt này cho ESP32'; return; }
-  if (!window.isSecureContext || !navigator.geolocation) { log('Trình duyệt chỉ cho lấy GPS khi trang mở bằng HTTPS. Dùng GPSLogger hoặc mở trang qua HTTPS.'); return; }
+  if (!window.isSecureContext || !navigator.geolocation) { log('Trình duyệt chỉ cho lấy GPS khi trang mở bằng HTTPS. Hãy mở trang qua HTTPS.'); return; }
   phoneWatch = navigator.geolocation.watchPosition(p => {
     const c = p.coords, msg = JSON.stringify({ lat: c.latitude, lon: c.longitude, acc: c.accuracy, spd: c.speed || 0, t: Date.now() });
     client?.publish($('cTopic').value.trim() + '/gps_in', msg);
