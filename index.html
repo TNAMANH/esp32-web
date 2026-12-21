@@ -18,6 +18,9 @@ header h1{font-size:16px;margin:0 auto 0 0;white-space:nowrap}
 #map{flex:1;min-height:0}
 .leg{position:absolute;left:10px;bottom:24px;z-index:500;display:flex;flex-direction:column;gap:2px;font-size:12px;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--bg) 88%,transparent);box-shadow:0 1px 4px #0003;pointer-events:none}
 .leg i{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin-right:6px}
+.lsw{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin:0 6px 0 2px}
+.leaflet-control-layers label{display:block;margin:4px 0;font-size:13px;color:var(--ink)}
+.leaflet-control-layers input{width:auto;padding:0;margin:0 4px 0 0;vertical-align:-1px}
 .mapwrap{position:relative;flex:1;display:flex;min-height:0}
 .strip{flex:none;display:flex;align-items:stretch;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);background:var(--bg)}
 .strip .kpis{flex:1;display:flex;overflow-x:auto}
@@ -165,10 +168,10 @@ try {
     baseMaps['Bản đồ (giống Google Maps)'] = ofm;
   }
 } catch (e) { ofm = null; }
-baseMaps['Đường phố (Esri)'] = esri('World_Street_Map');
+/* Esri đường phố: không hiện trong bảng chọn, chỉ dùng khi OpenFreeMap lỗi */
+const esriStreet = esri('World_Street_Map');
 baseMaps['Vệ tinh + tên đường (Esri)'] = L.layerGroup([esri('World_Imagery'), esri('Reference/World_Transportation'), esri('Reference/World_Boundaries_and_Places')]);
-baseMaps['OpenStreetMap'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
-(ofm || baseMaps['Đường phố (Esri)']).addTo(map);
+(ofm || esriStreet).addTo(map);
 if (ofm) {
   const gl = ofm.getMaplibreMap();
   /* Tên tiếng Việt trước, rồi tên gốc */
@@ -183,15 +186,28 @@ if (ofm) {
   gl.on('error', e => {
     if (!map.hasLayer(ofm) || ofm._failed) return;
     if (String(e?.error?.message || '').match(/style|WebGL|Failed to fetch/i)) {
-      ofm._failed = true; map.removeLayer(ofm); baseMaps['Đường phố (Esri)'].addTo(map);
+      ofm._failed = true; map.removeLayer(ofm); esriStreet.addTo(map);
       log('Không tải được bản đồ OpenFreeMap, đã chuyển sang Esri');
     }
   });
 }
 const covLayer = L.layerGroup();
-/* Vệt đường đi + chấm thô: TẮT mặc định (chỉ hiện điểm hiện tại kèm tọa độ). Bật lại ở nút chọn lớp. */
-const trails = L.layerGroup();
-const layersCtl = L.control.layers(baseMaps, { 'Vệt đường đi & chấm thô': trails, 'Vùng có dữ liệu WiGLE (bảng AP)': covLayer }).addTo(map);
+/* Mỗi mục chú thích = 1 lớp bật/tắt được trong nút chọn lớp.
+   Mặc định chỉ hiện điểm hiện tại kèm tọa độ (GPS + ESP32); vệt đường đi và các lớp khác TẮT. */
+const sw = (c, t, dash) => `<span class="lsw" style="background:${c}${dash ? ';opacity:.6' : ''}"></span>${t}`;
+const gGps = L.layerGroup().addTo(map);      /* điểm GPS điện thoại hiện tại */
+const gKf = L.layerGroup().addTo(map);       /* điểm ESP32 + vòng sai số */
+const gEst = L.layerGroup();                 /* vệt ước lượng thô (cam) */
+const apLayer = L.layerGroup();              /* AP đang dùng */
+const trails = L.layerGroup();               /* vệt đường đi GPS + ESP32 */
+const layersCtl = L.control.layers(baseMaps, {
+  [sw('var(--gps)', 'GPS điện thoại')]: gGps,
+  [sw('var(--kf)', 'ESP32 (Kalman, bám đường)')]: gKf,
+  [sw('var(--est)', 'ESP32 ước lượng thô')]: gEst,
+  [sw('#888', 'AP đang dùng')]: apLayer,
+  [sw('#7a3cff', 'AP trong bảng WiGLE')]: covLayer,
+  [sw('linear-gradient(90deg,var(--gps) 50%,var(--kf) 50%)', 'Vệt đường đi (GPS + ESP32)')]: trails
+}).addTo(map);
 /* Vẽ toàn bộ AP trong bảng (ap_db.json cạnh trang) để biết chỗ đang đứng có nằm trong vùng dữ liệu không.
    Chỉ chạy khi mở qua http://localhost hoặc HTTPS (file:// không cho fetch). */
 fetch('ap_db.json').then(r => r.json()).then(db => {
@@ -201,9 +217,7 @@ fetch('ap_db.json').then(r => r.json()).then(db => {
 }).catch(() => log('Không đọc được ap_db.json (mở trang qua http://localhost:8000 để xem vùng dữ liệu).'));
 const gpsLine = L.polyline([], { color: '#1d6fe0', weight: 4 }).addTo(trails);
 const kfLine = L.polyline([], { color: '#e0245e', weight: 3 }).addTo(trails);
-const estDots = L.layerGroup().addTo(trails);
-const estLine = L.polyline([], { color: '#ff6a00', weight: 3, opacity: .85 }).addTo(estDots);   /* vet tho: 1 net lien nhu GPS thay vi cham day */
-const apLayer = L.layerGroup().addTo(trails);
+const estLine = L.polyline([], { color: '#ff6a00', weight: 3, opacity: .85 }).addTo(gEst);   /* vet tho: 1 net lien nhu GPS thay vi cham day */
 const gpsNow = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#1d6fe0', fillOpacity: 1 });
 const kfNow = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#e0245e', fillOpacity: 1 });
 const accCircle = L.circle([0, 0], { radius: 1, color: '#e0245e', weight: 1, fillOpacity: .08 });
@@ -261,7 +275,7 @@ function snap(lat, lon) {
 let dispPos = null, anim = 0;
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function glideTo(p) {
-  kfNow.addTo(map);
+  kfNow.addTo(gKf);
   if (!dispPos || still) { dispPos = p; kfNow.setLatLng(p); return; }
   const from = dispPos, t0 = performance.now(), T = 900;
   cancelAnimationFrame(anim);
@@ -349,7 +363,7 @@ function showGps(g) {
   if (g.stale) return;
   const p = [g.lat, g.lon], pts = gpsLine.getLatLngs(), last = pts[pts.length - 1];
   if (!last || last.lat !== g.lat || last.lng !== g.lon) gpsLine.addLatLng(p);
-  gpsNow.setLatLng(p).addTo(map); tip(gpsNow, 'GPS', g.lat, g.lon);
+  gpsNow.setLatLng(p).addTo(gGps); tip(gpsNow, 'GPS', g.lat, g.lon);
 }
 
 function onPos(m) {
@@ -366,7 +380,7 @@ function onPos(m) {
     const p = [m.klat, m.klon];
     glideTo(p);
     kfNow.setStyle({ fillOpacity: .45, opacity: .6, dashArray: '3 3' });
-    accCircle.setLatLng(p).setRadius(m.kacc || 50).setStyle({ dashArray: '4 4' }).addTo(map);
+    accCircle.setLatLng(p).setRadius(m.kacc || 50).setStyle({ dashArray: '4 4' }).addTo(gKf);
     tip(kfNow, `ESP32 (đoán tiếp, mất AP ${m.lost_s ?? 0} s)`, p[0], p[1]);
     if (follow) map.panTo(m.gps && !m.gps.stale ? [m.gps.lat, m.gps.lon] : p, { animate: false });
   } else if (!m.ok && dispPos) {
@@ -382,7 +396,7 @@ function onPos(m) {
     if (sn) { m.slat = +sn[0].toFixed(7); m.slon = +sn[1].toFixed(7); }
     kfLine.addLatLng(shown);
     glideTo(shown);
-    accCircle.setLatLng([m.klat, m.klon]).setRadius(m.acc || 30).addTo(map);
+    accCircle.setLatLng([m.klat, m.klon]).setRadius(m.acc || 30).addTo(gKf);
     tip(kfNow, 'ESP32', shown[0], shown[1]);
     $('vPos').textContent = `${shown[0].toFixed(6)}, ${shown[1].toFixed(6)}`;
     if (follow) map.panTo(m.gps && !m.gps.stale ? [m.gps.lat, m.gps.lon] : [m.klat, m.klon], { animate: false });
