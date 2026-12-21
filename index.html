@@ -202,6 +202,7 @@ fetch('ap_db.json').then(r => r.json()).then(db => {
 const gpsLine = L.polyline([], { color: '#1d6fe0', weight: 4 }).addTo(trails);
 const kfLine = L.polyline([], { color: '#e0245e', weight: 3 }).addTo(trails);
 const estDots = L.layerGroup().addTo(trails);
+const estLine = L.polyline([], { color: '#ff6a00', weight: 3, opacity: .85 }).addTo(estDots);   /* vet tho: 1 net lien nhu GPS thay vi cham day */
 const apLayer = L.layerGroup().addTo(trails);
 const gpsNow = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#1d6fe0', fillOpacity: 1 });
 const kfNow = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#e0245e', fillOpacity: 1 });
@@ -359,7 +360,7 @@ function onPos(m) {
   $('vN').title = `ESP32 thấy ${m.nseen ?? 0} WiFi, ${m.nk ?? 0} cái có trong bảng WiGLE`;
   posRows.push(m);
   if (m.nsrv !== undefined || m.ntab !== undefined) $('vSrc').textContent = `${m.nsrv ?? 0} / ${m.ntab ?? 0}`;
-  if (m.ok) L.circleMarker([m.lat, m.lon], { radius: 3, stroke: false, fillColor: '#ff6a00', fillOpacity: .7 }).addTo(estDots);
+  if (m.ok) estLine.addLatLng([m.lat, m.lon]);
   /* Mat AP: ESP32 gui vi tri Kalman doan tiep (dr) -> ve mo, vong sai so to dan; het doan tiep -> giu diem cuoi, mo han */
   if (!m.ok && m.dr && m.klat) {
     const p = [m.klat, m.klon];
@@ -457,7 +458,7 @@ $('bPos').onclick = () => {
   download(`pos_${stamp()}.csv`, [...cols, 'gps_lat', 'gps_lon', 'gps_acc', 'gps_age_ms'].join(',') + '\n' + rows.join('\n') + '\n', 'text/csv');
 };
 $('bStat').onclick = () => download(`rt_stats_${stamp()}.json`, JSON.stringify(lastStat, null, 2), 'application/json');
-$('bClear').onclick = () => { nets.clear(); wigleRows.length = posRows.length = errs.length = 0; gpsLine.setLatLngs([]); kfLine.setLatLngs([]); kfRawLine.setLatLngs([]); dispPos = null; estDots.clearLayers(); apLayer.clearLayers(); drawNets(); log('Đã xóa dữ liệu trên trang'); };
+$('bClear').onclick = () => { nets.clear(); wigleRows.length = posRows.length = errs.length = 0; gpsLine.setLatLngs([]); kfLine.setLatLngs([]); kfRawLine.setLatLngs([]); dispPos = null; estLine.setLatLngs([]); apLayer.clearLayers(); drawNets(); log('Đã xóa dữ liệu trên trang'); };
 $('bConn').onclick = connect;
 $('bSnap').onclick = () => { snapOn = !snapOn; prevWay = null; $('bSnap').textContent = 'Bám đường: ' + (snapOn ? 'bật' : 'tắt'); };
 $('bFollow').onclick = () => { follow = !follow; $('bFollow').textContent = 'Bản đồ đi theo: ' + (follow ? 'bật' : 'tắt'); };
