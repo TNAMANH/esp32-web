@@ -111,7 +111,6 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
 </section>
 <section id="tRt" hidden>
   <div class="scroll"><table><thead><tr><th>Task</th><th>T (ms)</th><th>D (ms)</th><th>Số lần</th><th>C tb (µs)</th><th>C max (µs)</th><th>Jitter max (µs)</th><th>Trễ deadline</th></tr></thead><tbody id="rtBody"></tbody></table></div>
-  <p id="rtMore"></p>
 </section>
 <section id="tErr" hidden>
   <p id="errSum">Chưa có dữ liệu. Cần GPS điện thoại gửi về ESP32 và bảng AP đã nạp.</p>
@@ -410,7 +409,6 @@ function onStat(m) {
   $('vSweep').textContent = fmt(m.sweep_ms);
   $('vMiss').textContent = (m.tasks || []).reduce((a, t) => a + t.miss, 0);
   $('rtBody').innerHTML = (m.tasks || []).map(t => `<tr><td>${esc(t.n)}</td><td>${t.T ? fmt(t.T / 1000) : 'liên tục'}</td><td>${fmt(t.D / 1000)}</td><td>${t.runs}</td><td>${t.cavg}</td><td>${t.cmax}</td><td>${t.jit}</td><td>${t.miss}</td></tr>`).join('');
-  $('rtMore').innerHTML = `U (loc + uplink, theo C max) = <b>${fmt(m.U, 4)}</b> · hàng đợi gửi bù: <b>${m.q}</b> tin · đã gửi ${m.sent}, bỏ ${m.drop} · trễ đầu-cuối max ${m.e2e_max_ms} ms · BLE ${fmt(m.ble_rate, 1)} gói/s · GPS nhận ${m.gps_n} lần, trễ mạng ${m.gps_lat_ms} ms · bảng AP ${m.db} điểm · RAM trống ${Math.round(m.heap / 1024)} KB, PSRAM ${Math.round(m.psram / 1024)} KB · chạy ${m.up_s} s`;
 }
 
 let netTimer = 0;
