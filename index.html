@@ -153,6 +153,7 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
     <label for="wCode">Mã ghép nối (ESP32 tự tạo, trang tự điền khi nối cáp)</label>
     <div class="pw"><input id="wCode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14"><button class="btn" id="wCodeOk">Dùng mã</button></div>
   </details>
+  <div id="wWait"><h3>Mạng xung quanh</h3><p class="note">Danh sách WiFi sẽ hiện ở đây khi ESP32 trả lời. Board phải được nạp firmware mới (bản 24/12) trước, rồi bấm "Nối qua cáp USB".</p></div>
   <div id="wBody" hidden>
     <h3 id="wCount">Mạng xung quanh</h3>
     <ul class="wl" id="wSeen"></ul>
@@ -578,7 +579,7 @@ function wifiShow(m) {
     : (m.on ? `Đã kết nối <b>${esc(m.cur)}</b> · ping ${m.ping >= 0 ? +m.ping + ' ms' : 'đang đo…'}` : 'ESP32 chưa vào được mạng nào, đang thử các mạng đã lưu.')
       + (t.st === 3 ? `<br>Không vào được <b>${esc(t.s)}</b>: ${wWhy(t.why)}.` : ''))
     + (wNote && !stale ? `<br>${esc(wNote)}.` : '');
-  $('wBody').hidden = false;
+  $('wBody').hidden = false; $('wWait').hidden = true;
   if (first) $('wLink').open = false;
   const seen = [...(m.seen || [])];
   const i = m.on ? seen.findIndex(a => a.s === m.cur) : -1;
@@ -653,7 +654,7 @@ $('wHow').textContent = navigator.serial
   : 'Trình duyệt này không mở được cổng USB. Nhập mã ghép nối, hoặc mở trang bằng Chrome/Edge trên máy tính để cắm cáp.';
 $('wCodeOk').onclick = async () => {
   if (await wifiSetCode($('wCode').value)) { wAsked = 0; $('wState').textContent = 'Đang hỏi ESP32 qua Internet…'; wifiPoll(); }
-  else $('wState').textContent = 'Mã ghép nối phải có dạng XXXX-XXXX-XXXX.';
+  else $('wState').textContent = $('wCode').value.trim() ? 'Mã ghép nối phải có dạng XXXX-XXXX-XXXX.' : 'Chưa có mã. Bấm "Nối qua cáp USB", trang sẽ tự lấy mã từ ESP32.';
 };
 $('wShow').onclick = () => { const on = $('wPass').type === 'password'; $('wPass').type = on ? 'text' : 'password'; $('wShow').textContent = on ? 'Ẩn' : 'Hiện'; $('wShow').setAttribute('aria-pressed', on); };
 const wPick = e => { const b = e.target.closest('.pick'); if (b) wifiForm(b.parentNode, b.parentNode.dataset.s ?? null); };
