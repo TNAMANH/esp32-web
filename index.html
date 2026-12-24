@@ -28,7 +28,6 @@ header h1{font-size:16px;margin:0 auto 0 0;white-space:nowrap}
 .strip b,.grid b{display:block;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .strip span,.grid span{font-size:11px;color:var(--mut);white-space:nowrap}
 .grid span{white-space:normal;display:block}
-#bOpen{flex:none;margin:6px 8px;font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:0 14px 8px}
 .grid div{background:var(--bg);padding:8px 12px}
 .btn,nav button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;min-height:44px}
@@ -63,6 +62,23 @@ input{font:inherit;font-size:16px;width:100%;padding:8px;border:1px solid var(--
 code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4px;border-radius:4px}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .bar{height:14px;background:var(--kf);border-radius:3px}
+.strip .acts{flex:none;display:flex;gap:6px;align-items:center;padding:6px 8px}
+.strip .acts .btn{margin:0;font-weight:600;white-space:nowrap}
+.note{margin:8px 0;font-size:13px;color:var(--mut)}
+.wst{position:sticky;top:0;z-index:1;background:var(--bg);margin:4px 0 8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+.wst b{overflow-wrap:anywhere}
+#tWifi h3{font-size:15px;margin:18px 0 4px}
+#tWifi [hidden]{display:none}
+.wl{list-style:none;margin:0;padding:0}
+.wl li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
+.wl .nm{flex:1;overflow-wrap:anywhere}
+.wl .pick{flex:1;display:flex;align-items:center;gap:8px;text-align:left;font:inherit;color:inherit;background:none;border:0;padding:8px 0;min-height:44px;cursor:pointer}
+.wl .pick:focus-visible{outline:2px solid var(--gps);outline-offset:2px}
+.wl small{color:var(--mut);white-space:nowrap}
+.pw{display:flex;gap:8px}.pw input{flex:1}
+.pri{background:var(--gps);border-color:var(--gps);color:#fff;font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+@media (max-width:700px){.strip .acts{flex-direction:column;align-items:stretch;gap:4px;padding:4px 8px}.strip .acts .btn{padding:4px 10px;font-size:13px}}
 #log{font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-height:40vh;overflow:auto}
 </style>
 </head>
@@ -86,7 +102,10 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
     <div><b id="vSweep">–</b><span>Vòng quét, ms</span></div>
     <div><b id="vMiss">–</b><span>Trễ deadline</span></div>
   </div>
-  <button class="btn" id="bOpen" aria-controls="drawer" aria-expanded="false">Chi tiết</button>
+  <div class="acts">
+    <button class="btn" id="bWifi" aria-controls="drawer">Cài WiFi</button>
+    <button class="btn" id="bOpen" aria-controls="drawer" aria-expanded="false">Chi tiết</button>
+  </div>
 </div>
 
 <div id="shade"></div>
@@ -104,6 +123,7 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
       <button role="tab" data-t="tNet" aria-selected="true">Mạng thu được</button>
       <button role="tab" data-t="tRt">Thời gian thực</button>
       <button role="tab" data-t="tErr">Sai số</button>
+      <button role="tab" data-t="tWifi">WiFi của ESP32</button>
       <button role="tab" data-t="tCfg">Cài đặt & xuất file</button>
     </nav>
 <section id="tNet">
@@ -115,6 +135,27 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
 <section id="tErr" hidden>
   <p id="errSum">Chưa có dữ liệu. Cần GPS điện thoại gửi về ESP32 và bảng AP đã nạp.</p>
   <div id="hist"></div>
+</section>
+<section id="tWifi" hidden>
+  <div class="wst" id="wState" role="status">Chưa liên lạc được với ESP32.</div>
+  <div class="row" style="margin-top:0">
+    <button class="btn" id="wUsb">Nối qua cáp USB</button>
+  </div>
+  <p class="note" id="wHow"></p>
+  <label for="wCode">Mã ghép nối (để cài qua Internet, không cần cáp)</label>
+  <div class="pw"><input id="wCode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14"><button class="btn" id="wCodeOk">Dùng mã</button></div>
+  <div id="wBody" hidden>
+    <h3>Chọn mạng ESP32 đang thấy</h3>
+    <ul class="wl" id="wSeen"></ul>
+    <label for="wSsid">Tên WiFi (chỉ băng tần 2,4 GHz)</label>
+    <input id="wSsid" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label for="wPass">Mật khẩu (để trống nếu mạng không có mật khẩu)</label>
+    <div class="pw"><input id="wPass" type="password" autocomplete="new-password" maxlength="63"><button class="btn" id="wShow" aria-pressed="false">Hiện</button></div>
+    <div class="row"><button class="btn pri" id="wUse">Kết nối ngay</button><button class="btn" id="wAdd">Chỉ lưu</button></div>
+    <h3>Mạng đã lưu</h3>
+    <p class="note">ESP32 tự vào mạng nào trong danh sách này đang có sóng.</p>
+    <ul class="wl" id="wSaved"></ul>
+  </div>
 </section>
 <section id="tCfg" hidden>
   <label for="cBroker">Broker MQTT (WebSocket bảo mật)</label>
@@ -305,7 +346,8 @@ function connect() {
   client.on('message', (topic, buf) => {
     const leaf = topic.slice(pre.length + 1), txt = buf.toString();
     if (leaf === 'status') { pill($('sDev'), 'ESP32: ' + (txt === 'online' ? 'trực tuyến' : 'ngoại tuyến'), txt === 'online' ? 'ok' : 'bad'); return; }
-    if (leaf === 'gps_in') return;
+    if (leaf === 'gps_in' || leaf === 'net_in') return;
+    if (leaf === 'net_st') { wifiRx(txt); return; }
     let m; try { m = JSON.parse(txt) } catch { log('JSON lỗi ở ' + topic); return; }
     lastMsgAt = Date.now();
     if (!/trực tuyến/.test($('sDev').textContent)) pill($('sDev'), 'ESP32: trực tuyến', 'ok');
@@ -440,6 +482,130 @@ $('bPhone').onclick = () => {
   $('bPhone').textContent = 'Dừng gửi GPS trình duyệt';
 };
 
+/* ---------- WiFi của ESP32 ----------
+   Hai đường gửi lệnh, cùng nội dung "<giờ ms>\n<lệnh>\n<tên>\n<mật khẩu>":
+   - Cáp USB (Web Serial, chỉ có trên Chrome/Edge máy tính): chạy cả khi ESP32 chưa có mạng.
+   - MQTT: broker công khai nên mã hóa AES-GCM bằng mã ghép nối. Mã này chỉ đọc được qua cáp USB. */
+let port = null, portW = null, wKey = null, wAsked = 0, wBusyTo = 0, wNote = '', wLastT = 0, wInfo = null;
+/* wAsked: lúc hỏi mà chưa có trả lời (0 = đã trả lời); wBusyTo: ESP32 đang đổi mạng, chờ tới lúc này mới báo mất liên lạc */
+const enc = new TextEncoder(), dec = new TextDecoder();
+const toHex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const unHex = h => Uint8Array.from(h.match(/../g) || [], x => parseInt(x, 16));
+const wActive = () => $('drawer').classList.contains('open') && !$('tWifi').hidden;
+
+async function wifiSetCode(code) {
+  code = code.trim().toUpperCase();
+  if (!/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(code)) return false;
+  if (!crypto.subtle) return false;
+  wKey = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', enc.encode('wd-net|' + code)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  store.set('wd.code', code); $('wCode').value = code;
+  return true;
+}
+async function wifiSend(cmd, ssid = '', pass = '') {
+  wLastT = Math.max(Date.now(), wLastT + 1);            /* ESP32 bỏ lệnh có giờ không tăng */
+  const plain = enc.encode([wLastT, cmd, ssid, pass].join('\n'));
+  if (portW) { await portW.write(enc.encode('\nWDNET ' + toHex(plain) + '\n')); return true; }
+  if (!wKey || !client?.connected) return false;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode('in') }, wKey, plain);
+  client.publish($('cTopic').value.trim() + '/net_in', toHex(iv) + toHex(ct), { qos: 1 });
+  return true;
+}
+async function wifiRx(hex) {
+  if (!wKey) return;
+  try {
+    const b = unHex(hex.trim());
+    wifiShow(JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: enc.encode('out') }, wKey, b.slice(12)))));
+  } catch { /* tin của mã ghép nối khác */ }
+}
+const wWhy = c => [2, 15, 202, 204].includes(c) ? 'sai mật khẩu hoặc bị từ chối' : [201, 210, 211, 212].includes(c) ? 'không thấy mạng này. Kiểm tra hotspot đã bật và phát 2,4 GHz' : c ? 'mã lỗi ' + c : 'hết giờ chờ';
+function wifiShow(m) {
+  wAsked = 0; wInfo = m;
+  if (m.try?.st !== 1) wBusyTo = 0;
+  if (m.code && m.code !== store.get('wd.code', '')) wifiSetCode(m.code);
+  if (m.msg) wNote = m.msg;
+  const t = m.try || {};
+  const st = t.st === 1 ? `Đang thử vào <b>${esc(t.s)}</b>…`
+    : (m.on ? `ESP32 đang dùng mạng <b>${esc(m.cur)}</b> (IP ${esc(m.ip)})` : 'ESP32 chưa vào được mạng nào, đang thử các mạng đã lưu.')
+      + (t.st === 3 ? `<br>Không vào được <b>${esc(t.s)}</b>: ${wWhy(t.why)}.` : '');
+  $('wState').innerHTML = st + (wNote && t.st !== 1 && !(t.st === 2 && /chuyển mạng/.test(wNote)) && !(t.st === 3 && /chuyển mạng/.test(wNote)) ? `<br>${esc(wNote)}.` : '');
+  $('wBody').hidden = false;
+  /* Danh sách làm lại mỗi 3 s: giữ tiêu điểm bàn phím nếu đang ở trong danh sách */
+  if (!$('wSeen').contains(document.activeElement)) $('wSeen').innerHTML = (m.seen || []).map(a => `<li><button class="pick" data-s="${esc(a.s)}"><span class="nm">${esc(a.s)}</span><small>${a.l ? 'có mật khẩu' : 'mở'} · ${+a.r} dBm</small></button></li>`).join('') || '<li class="note">Chưa thấy mạng nào có tên.</li>';
+  if (!$('wSaved').contains(document.activeElement)) $('wSaved').innerHTML = (m.saved || []).map(a => `<li><span class="nm">${esc(a.s)}</span><button class="btn" data-use="${esc(a.s)}">Dùng</button>${a.b ? '<small>đặt sẵn trong firmware</small>' : `<button class="btn" data-del="${esc(a.s)}">Xóa</button>`}</li>`).join('') || '<li class="note">Chưa lưu mạng nào.</li>';
+}
+async function wifiDo(cmd, ssid, pass) {
+  const say = t => { $('wState').textContent = t; };
+  if (!ssid) { say('Hãy chọn hoặc nhập tên WiFi.'); return; }
+  if (enc.encode(ssid).length > 32) { say('Tên WiFi dài quá 32 byte.'); return; }
+  if (pass && pass.length < 8) { say('Mật khẩu WiFi phải từ 8 ký tự.'); return; }
+  const saved = (wInfo?.saved || []).some(a => a.s === ssid);
+  if (cmd !== 'del' && !pass && !saved && (wInfo?.seen || []).some(a => a.s === ssid && a.l)) { say('Mạng này có mật khẩu, hãy nhập mật khẩu.'); $('wPass').focus(); return; }
+  if (cmd === 'add' && !pass && saved) { say('Mạng này đã lưu rồi.'); return; }
+  wNote = '';
+  say('Đang gửi lệnh cho ESP32…');
+  try {
+    if (await wifiSend(cmd, ssid, pass)) { if (pass) $('wPass').value = ''; if (cmd === 'use') wBusyTo = Date.now() + 45000; } else say('Chưa nối được với ESP32. Cắm cáp USB hoặc nhập mã ghép nối.');
+  } catch (e) { say('Gửi lệnh lỗi: ' + e.message); }
+}
+/* Mỗi 3 s hỏi trạng thái khi đang mở mục này */
+async function wifiPoll() {
+  if (!wActive()) return;
+  if (!portW && !wKey) return;
+  if (!wAsked) wAsked = Date.now();
+  try { await wifiSend('get'); } catch {}
+  if (!wAsked || Date.now() - wAsked < 10000) return;
+  $('wState').textContent = Date.now() < wBusyTo ? 'ESP32 đang chuyển mạng, chờ thêm chút…'
+    : portW ? 'ESP32 không trả lời qua cáp. Có thể board chưa nạp firmware mới, hoặc bạn chọn nhầm cổng.'
+    : 'ESP32 không trả lời qua Internet. Có thể ESP32 đang mất mạng, mã ghép nối sai, hoặc board chưa nạp firmware mới.';
+}
+setInterval(wifiPoll, 3000);
+
+async function usbOpen() {
+  try { port = await navigator.serial.requestPort(); } catch { return; }      /* người dùng bấm hủy */
+  try { await port.open({ baudRate: 115200, bufferSize: 8192 }); } catch (e) {
+    port = null; $('wState').textContent = 'Không mở được cổng USB. Hãy đóng cửa sổ đang xem log của ESP32 (idf.py monitor) rồi thử lại.'; return;
+  }
+  portW = port.writable.getWriter(); wAsked = 0;
+  $('wUsb').textContent = 'Ngắt cáp USB'; $('wState').textContent = 'Đã mở cổng USB, đang hỏi ESP32…';
+  const mine = port, rd = port.readable.getReader(), td = new TextDecoder('latin1');
+  mine._rd = rd; wifiPoll();
+  let buf = '', got = '', next = 1;
+  try {
+    for (;;) {
+      const { value, done } = await rd.read();
+      if (done) break;
+      buf += td.decode(value, { stream: true });
+      const lines = buf.split('\n'); buf = lines.pop().slice(-4096);
+      for (const ln of lines) {
+        const k = ln.match(/WDNET=(\d+)\/(\d+) ([0-9a-f]+)\s*$/);
+        if (!k) continue;
+        if (+k[1] === 1) { got = ''; next = 1; }
+        if (+k[1] !== next) { next = 0; continue; }     /* mất dòng: bỏ, lần hỏi sau sẽ đủ */
+        got += k[3]; next++;
+        if (k[1] === k[2]) { try { wifiShow(JSON.parse(dec.decode(unHex(got)))); } catch {} next = 0; }
+      }
+    }
+  } catch { /* rút cáp */ }
+  try { rd.releaseLock(); portW?.releaseLock(); await mine.close(); } catch {}
+  port = portW = null; $('wUsb').textContent = 'Nối qua cáp USB'; $('wState').textContent = 'Đã ngắt cáp USB.';
+}
+$('wUsb').onclick = () => port ? port._rd?.cancel() : usbOpen();
+if (!navigator.serial) $('wUsb').hidden = true;
+$('wHow').textContent = navigator.serial
+  ? 'Lần đầu: cắm ESP32 vào máy tính này rồi bấm nút trên. Trang tự nhận mã ghép nối, sau đó dùng mã này trên điện thoại.'
+  : 'Trình duyệt này không mở được cổng USB. Nhập mã ghép nối, hoặc mở trang bằng Chrome/Edge trên máy tính để cắm cáp.';
+$('wCodeOk').onclick = async () => {
+  if (await wifiSetCode($('wCode').value)) { wAsked = 0; $('wState').textContent = 'Đang hỏi ESP32 qua Internet…'; wifiPoll(); }
+  else $('wState').textContent = 'Mã ghép nối phải có dạng XXXX-XXXX-XXXX.';
+};
+$('wShow').onclick = () => { const on = $('wPass').type === 'password'; $('wPass').type = on ? 'text' : 'password'; $('wShow').textContent = on ? 'Ẩn' : 'Hiện'; $('wShow').setAttribute('aria-pressed', on); };
+$('wSeen').onclick = e => { const b = e.target.closest('[data-s]'); if (b) { $('wSsid').value = b.dataset.s; $('wPass').value = ''; $('wPass').focus(); } };
+$('wSaved').onclick = e => { const b = e.target.closest('button'); if (!b) return; b.blur(); b.dataset.use !== undefined ? wifiDo('use', b.dataset.use) : wifiDo('del', b.dataset.del); };
+$('wUse').onclick = () => wifiDo('use', $('wSsid').value, $('wPass').value);
+$('wAdd').onclick = () => wifiDo('add', $('wSsid').value, $('wPass').value);
+wifiSetCode(store.get('wd.code', ''));
+
 /* ---------- Xuất file ---------- */
 function download(name, text, type) {
   const a = document.createElement('a');
@@ -480,6 +646,8 @@ addEventListener('resize', () => map.invalidateSize());
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
   for (const x of document.querySelectorAll('nav button')) { x.setAttribute('aria-selected', x === b); $(x.dataset.t).hidden = x !== b; }
 };
+
+$('bWifi').onclick = () => { document.querySelector('nav button[data-t=tWifi]').click(); drawer(true); $('tWifi').scrollIntoView(); wifiPoll(); };
 
 /* Cảnh báo khi ESP32 im lặng quá 5 s */
 setInterval(() => { if (lastMsgAt && Date.now() - lastMsgAt > 5000) pill($('sDev'), `ESP32: im lặng ${Math.round((Date.now() - lastMsgAt) / 1000)} s`, 'bad'); }, 1000);
