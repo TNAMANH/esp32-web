@@ -12,8 +12,8 @@
 html,body{height:100%}
 body{margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{display:flex;gap:6px;align-items:center;padding:6px 10px;padding-top:max(6px,env(safe-area-inset-top));border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
-header h1{font-size:16px;margin:0 auto 0 0;white-space:nowrap}
-.pill{padding:3px 10px;border-radius:99px;font-size:12px;background:var(--line);white-space:nowrap}
+header h1{font-size:16px;margin:0 auto 0 0;white-space:nowrap;flex:none}
+.pill{flex:none;padding:3px 10px;border-radius:99px;font-size:12px;background:var(--line);white-space:nowrap}
 .ok{background:var(--acc);color:#fff}.bad{background:#d1242f;color:#fff}.warn{background:#d4a72c;color:#000}
 #map{flex:1;min-height:0}
 .leg{position:absolute;left:10px;bottom:24px;z-index:500;display:flex;flex-direction:column;gap:2px;font-size:12px;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--bg) 88%,transparent);box-shadow:0 1px 4px #0003;pointer-events:none}
@@ -87,6 +87,66 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
 .pri{background:var(--gps);border-color:var(--gps);color:#fff;font-weight:600}
 .btn:disabled{opacity:.5;cursor:default}
 @media (max-width:700px){.strip .acts{flex-direction:column;align-items:stretch;gap:4px;padding:4px 8px}.strip .acts .btn{padding:4px 10px;font-size:13px}}
+/* PLAY / STOP trên bản đồ */
+#rec{position:absolute;z-index:600;top:10px;left:56px;right:62px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;pointer-events:none}
+#rec>*{pointer-events:auto;box-shadow:0 1px 5px #0004}
+#rec .btn{display:flex;align-items:center;gap:8px;font-weight:700;border-radius:99px;padding:8px 18px}
+#rec svg,.hctl svg{width:16px;height:16px;fill:currentColor;flex:none}
+#bPlay{background:var(--acc);border-color:var(--acc);color:#fff}
+#bPlay.on{background:#d1242f;border-color:#d1242f}
+#recInfo{display:flex;flex-direction:column;justify-content:center;padding:4px 14px;border-radius:14px;background:var(--bg);font-size:12px;line-height:1.35;color:var(--mut)}
+#recInfo b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
+#recInfo[hidden],#toast[hidden]{display:none}
+#toast{position:fixed;z-index:3000;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;background:var(--ink);color:var(--bg);box-shadow:0 4px 18px #0006;font-size:14px}
+#toast .btn{background:transparent;color:inherit;border-color:currentColor;white-space:nowrap}
+/* Trang HISTORY */
+#hview{position:fixed;inset:0;z-index:2000;background:var(--bg);display:flex;flex-direction:column}
+#hview [hidden],#hview[hidden]{display:none}
+.hbar{flex:none;display:flex;align-items:center;gap:8px;padding:6px 10px;padding-top:max(6px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+.hbar h1{font-size:16px;margin:0 auto 0 4px}
+.hbody{flex:1;min-height:0;display:grid;grid-template-columns:360px minmax(0,1fr)}
+.hlist{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.hfind{padding:10px 12px;border-bottom:1px solid var(--line)}
+.hfind .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hfind label{margin:8px 0 2px}
+#hSum{margin:8px 0 0;font-size:13px;color:var(--mut)}
+#hTrips{flex:1;overflow:auto;list-style:none;margin:0;padding:6px 8px calc(12px + env(safe-area-inset-bottom))}
+#hTrips button{width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-radius:10px;padding:10px 12px;cursor:pointer}
+#hTrips button:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+#hTrips button[aria-current=true]{background:color-mix(in srgb,var(--gps) 14%,transparent)}
+#hTrips button:focus-visible{outline:2px solid var(--gps);outline-offset:-2px}
+#hTrips b{display:block;overflow-wrap:anywhere}
+#hTrips span{display:block;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+#hTrips .live{color:#d1242f;font-weight:600}
+.hempty{padding:24px 16px;color:var(--mut)}
+.hdet{display:flex;flex-direction:column;min-height:0;overflow:auto}
+.hhead{display:flex;align-items:center;gap:8px;padding:8px 12px 0}
+#hName{flex:1;font-weight:700;border-color:transparent;padding:6px 8px;text-overflow:ellipsis}
+#hName:hover,#hName:focus{border-color:var(--line)}
+#hMeta{padding:0 20px 8px;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+#hMap{flex:1 0 auto;height:0;min-height:max(260px,42dvh)}
+.hctl{flex:none;display:flex;align-items:center;gap:10px;padding:8px 12px 0}
+.hctl .btn{display:flex;align-items:center;justify-content:center;padding:8px 14px}
+#hPlay{background:var(--acc);border-color:var(--acc);color:#fff;min-width:56px}
+#hSeek{flex:1;padding:0;height:32px;accent-color:var(--gps)}
+.hctl select{font:inherit;font-size:16px;padding:8px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.hnow{flex:none;display:flex;gap:4px 20px;flex-wrap:wrap;padding:6px 14px 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--mut)}
+.hnow b{display:block;font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hmore{flex:none;padding:0 14px calc(14px + env(safe-area-inset-bottom))}
+.hmore summary{cursor:pointer;padding:12px 0 6px;font-weight:600}
+#hNets{list-style:none;margin:8px 0 0;padding:0;max-height:34dvh;overflow:auto}
+#hNets button{width:100%;display:flex;gap:10px;text-align:left;font:inherit;font-size:14px;color:inherit;background:none;border:0;border-bottom:1px solid var(--line);padding:8px 4px;cursor:pointer}
+#hNets .nm{flex:1;overflow-wrap:anywhere}
+#hNets small{color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+.danger{color:#d1242f}
+@media (max-width:760px){
+  .hbody{grid-template-columns:minmax(0,1fr)}
+  .hlist{border-right:0}
+  #hview.one .hlist,#hview:not(.one) .hdet{display:none}
+  #hMeta{padding:0 14px 6px}
+  .hhead{padding:6px 6px 0}
+}
+@media (max-width:700px){#rec .btn{padding:8px 14px;font-size:14px}}
 #log{font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-height:40vh;overflow:auto}
 </style>
 </head>
@@ -99,6 +159,11 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
 </header>
 <div class="mapwrap">
   <div id="map"></div>
+  <div id="rec">
+    <button class="btn" id="bPlay" aria-pressed="false"></button>
+    <div id="recInfo" role="status" hidden><b id="recTime"></b><span id="recSub"></span></div>
+    <button class="btn" id="bHist">HISTORY</button>
+  </div>
   <div class="leg"><span><i style="background:var(--gps)"></i>GPS điện thoại</span><span><i style="background:var(--kf)"></i>ESP32 (Kalman, bám đường)</span><span><i style="background:var(--est)"></i>ESP32 ước lượng thô</span><span><i style="background:#888"></i>AP đang dùng</span></div>
 </div>
 <div class="strip">
@@ -113,6 +178,45 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
   <div class="acts">
     <button class="btn" id="bWifi" aria-controls="drawer">Cài WiFi</button>
     <button class="btn" id="bOpen" aria-controls="drawer" aria-expanded="false">Chi tiết</button>
+  </div>
+</div>
+
+<div id="toast" role="status" hidden><span id="toastTxt"></span><button class="btn" id="toastBtn">Xem lại</button></div>
+
+<div id="hview" hidden>
+  <div class="hbar"><button class="btn" id="hBack">Quay lại</button><h1>HISTORY</h1><button class="btn" id="hImp">Nhập file</button><input id="hFile" type="file" accept=".json,.csv,application/json,text/csv" multiple hidden></div>
+  <div class="hbody">
+    <div class="hlist">
+      <div class="hfind">
+        <input id="hQ" type="search" placeholder="Tìm tên chuyến, tên WiFi, MAC" aria-label="Tìm chuyến đi">
+        <div class="two"><div><label for="hFrom">Từ ngày</label><input id="hFrom" type="date"></div><div><label for="hTo">Đến ngày</label><input id="hTo" type="date"></div></div>
+        <p id="hSum"></p>
+      </div>
+      <ul id="hTrips"></ul>
+    </div>
+    <div class="hdet">
+      <p class="hempty" id="hNone">Chọn một chuyến đi để xem lại.</p>
+      <div class="hhead" id="hHead" hidden><input id="hName" aria-label="Tên chuyến đi" maxlength="80"></div>
+      <div id="hMeta" hidden></div>
+      <div id="hMap" hidden></div>
+      <div id="hTools" hidden>
+        <div class="hctl">
+          <button class="btn" id="hPlay"></button>
+          <input id="hSeek" type="range" min="0" max="1000" step="any" value="0" aria-label="Thời điểm trong chuyến đi">
+          <select id="hSpeed" aria-label="Tốc độ phát lại"><option value="1">1×</option><option value="5">5×</option><option value="20" selected>20×</option><option value="60">60×</option></select>
+        </div>
+        <div class="hnow">
+          <div><b id="hT">–</b>Thời điểm</div><div><b id="hP">–</b>Tọa độ ESP32</div><div><b id="hV">–</b>Tốc độ</div><div><b id="hE">–</b>Sai số so với GPS</div><div><b id="hA">–</b>AP dùng</div>
+        </div>
+        <div class="hmore">
+          <details id="hNetBox"><summary id="hNetSum">WiFi trong chuyến</summary>
+            <input id="hNetQ" type="search" placeholder="Tìm tên WiFi hoặc MAC" aria-label="Tìm WiFi trong chuyến">
+            <ul id="hNets"></ul>
+          </details>
+          <div class="row"><button class="btn" id="hJson">Tải file để lưu hoặc chuyển máy</button><button class="btn" id="hCsv">Tải CSV</button><button class="btn danger" id="hDel">Xóa chuyến</button></div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -212,37 +316,42 @@ const map = L.map('map').setView([21.0285, 105.8542], 15);
      tên đường ưu tiên tiếng Việt (name:vi -> name).
    - Dự phòng: Esri đường phố / vệ tinh, OpenStreetMap (OSM cần mở qua http://localhost hoặc HTTPS). */
 const esri = (svc, o = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, attribution: 'Tiles &copy; Esri', ...o });
-const baseMaps = {};
-let ofm = null;
-try {
-  if (window.maplibregl && L.maplibreGL) {
-    ofm = L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; OpenStreetMap contributors' });
-    baseMaps['Bản đồ (giống Google Maps)'] = ofm;
-  }
-} catch (e) { ofm = null; }
-/* Esri đường phố: không hiện trong bảng chọn, chỉ dùng khi OpenFreeMap lỗi */
-const esriStreet = esri('World_Street_Map');
-baseMaps['Vệ tinh + tên đường (Esri)'] = L.layerGroup([esri('World_Imagery'), esri('Reference/World_Transportation'), esri('Reference/World_Boundaries_and_Places')]);
-(ofm || esriStreet).addTo(map);
-if (ofm) {
-  const gl = ofm.getMaplibreMap();
-  /* Tên tiếng Việt trước, rồi tên gốc */
-  gl.once('load', () => {
-    for (const l of gl.getStyle()?.layers || []) {
-      if (l.type === 'symbol' && l.layout?.['text-field'] && !l.id.includes('shield')) {
-        try { gl.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:vi'], ['get', 'name'], ['get', 'name_int']]); } catch {}
+/* Gắn nền vào một bản đồ (trang chính và trang HISTORY dùng chung); trả về danh sách nền cho nút chọn lớp */
+function addBase(mp) {
+  const list = {};
+  let ofm = null;
+  try {
+    if (window.maplibregl && L.maplibreGL) {
+      ofm = L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; OpenStreetMap contributors' });
+      list['Bản đồ (giống Google Maps)'] = ofm;
+    }
+  } catch (e) { ofm = null; }
+  /* Esri đường phố: không hiện trong bảng chọn, chỉ dùng khi OpenFreeMap lỗi */
+  const esriStreet = esri('World_Street_Map');
+  list['Vệ tinh + tên đường (Esri)'] = L.layerGroup([esri('World_Imagery'), esri('Reference/World_Transportation'), esri('Reference/World_Boundaries_and_Places')]);
+  (ofm || esriStreet).addTo(mp);
+  if (ofm) {
+    const gl = ofm.getMaplibreMap();
+    /* Tên tiếng Việt trước, rồi tên gốc */
+    gl.once('load', () => {
+      for (const l of gl.getStyle()?.layers || []) {
+        if (l.type === 'symbol' && l.layout?.['text-field'] && !l.id.includes('shield')) {
+          try { gl.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:vi'], ['get', 'name'], ['get', 'name_int']]); } catch {}
+        }
       }
-    }
-  });
-  /* Không có WebGL / không tải được style -> chuyển sang Esri */
-  gl.on('error', e => {
-    if (!map.hasLayer(ofm) || ofm._failed) return;
-    if (String(e?.error?.message || '').match(/style|WebGL|Failed to fetch/i)) {
-      ofm._failed = true; map.removeLayer(ofm); esriStreet.addTo(map);
-      log('Không tải được bản đồ OpenFreeMap, đã chuyển sang Esri');
-    }
-  });
+    });
+    /* Không có WebGL / không tải được style -> chuyển sang Esri */
+    gl.on('error', e => {
+      if (!mp.hasLayer(ofm) || ofm._failed) return;
+      if (String(e?.error?.message || '').match(/style|WebGL|Failed to fetch/i)) {
+        ofm._failed = true; mp.removeLayer(ofm); esriStreet.addTo(mp);
+        log('Không tải được bản đồ OpenFreeMap, đã chuyển sang Esri');
+      }
+    });
+  }
+  return list;
 }
+const baseMaps = addBase(map);
 /* Mỗi mục chú thích = 1 lớp bật/tắt được trong nút chọn lớp.
    Mặc định chỉ hiện điểm hiện tại kèm tọa độ (GPS + ESP32); vệt đường đi và các lớp khác TẮT. */
 const sw = (c, t, dash) => `<span class="lsw" style="background:${c}${dash ? ';opacity:.6' : ''}"></span>${t}`;
@@ -391,6 +500,7 @@ function onScan(m) {
     if (!e) { e = { type, mac, name, n: 0, best: -999 }; nets.set(mac, e); }
     if (name) e.name = name;
     Object.assign(e, { rssi, ch, auth, last: t }); e.n++;
+    recNet(type, mac, name, rssi, ch, auth, t, g);
     if (rssi > e.best && g && !g.stale) { e.best = rssi; e.lat = g.lat; e.lon = g.lon; }
     if (g && !g.stale) wigleRows.push([mac, name || '', auth || (type === 'BLE' ? 'Misc [LE]' : ''), ts(t), ch || 0, rssi, g.lat, g.lon, 0, g.acc, type]);
   };
@@ -456,6 +566,7 @@ function onPos(m) {
     $('vMed').textContent = `${fmt(pct(errs, .5))} / ${fmt(pct(errs, .9))}`;
     drawHist();
   }
+  recPos(m);
 }
 
 function onStat(m) {
@@ -665,6 +776,331 @@ $('wAdd').onclick = () => wifiDo('add', wName(), $('wPass').value);
 $('wDel').onclick = () => wifiDo('del', wName());
 wifiSetCode(store.get('wd.code', ''));
 
+/* ---------- PLAY / STOP: ghi chuyến đi ----------
+   Lưu trong IndexedDB của chính trình duyệt này (không gửi đi đâu). Cứ 5 s ghi xuống một lần nên tải lại trang
+   hay trình duyệt bị tắt giữa chừng cũng chỉ mất vài giây cuối.
+   trips:  {id, name, start, end, last, n, ng, dg, de, med, nw, nb}   end = null khi đang ghi
+   chunks: {id, k, p: [điểm...]}, điểm = mảng số theo thứ tự PF
+   nets:   {id, a: [[mac, loại, tên, rssi mạnh nhất, kênh, bảo mật, lat, lon, lúc mạnh nhất, số lần]...]} */
+const PF = ['t', 'lat', 'lon', 'klat', 'klon', 'ok', 'acc', 'err', 'spd', 'n', 'glat', 'glon', 'gacc'];
+const ICO = { play: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z"/></svg>', stop: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1.5"/></svg>', pause: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h3.5v12H3zM9.5 2H13v12H9.5z"/></svg>' };
+let dbP = null, rec = null, recBusy = false, wake = null;
+const num = v => v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v;
+function db() {
+  return dbP ??= new Promise((ok, no) => {
+    const q = indexedDB.open('wardriver', 1);
+    q.onupgradeneeded = () => { const d = q.result; d.createObjectStore('trips', { keyPath: 'id' }); d.createObjectStore('chunks', { keyPath: ['id', 'k'] }); d.createObjectStore('nets', { keyPath: 'id' }); };
+    q.onsuccess = () => ok(q.result); q.onerror = () => { dbP = null; no(q.error); };
+  });
+}
+/* Chạy fn trong một giao dịch; chờ ghi xong hẳn rồi mới trả kết quả của request mà fn trả về */
+async function tx(stores, mode, fn) {
+  const d = await db();
+  return new Promise((ok, no) => { const t = d.transaction(stores, mode), q = fn(...stores.map(s => t.objectStore(s))); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error || new Error('Không ghi được dữ liệu')); });
+}
+const ofTrip = id => IDBKeyRange.bound([id, 0], [id, Infinity]);
+const tripPoints = async id => (await tx(['chunks'], 'readonly', c => c.getAll(ofTrip(id)))).flatMap(c => c.p).sort((a, b) => a[0] - b[0]);
+
+const p2 = n => String(n).padStart(2, '0');
+const hms = ms => { const s = Math.max(0, Math.round(ms / 1000)); return (s >= 3600 ? Math.floor(s / 3600) + ':' + p2(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + p2(s % 60); };
+const kmTxt = m => m >= 1000 ? (m / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' km' : Math.round(m) + ' m';
+const dayTxt = t => { const d = new Date(t); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+const tripDist = t => t.ng > t.n / 2 ? t.dg : t.de;      /* đủ GPS thì tính theo GPS, không thì theo ESP32 */
+/* Cộng quãng đường chỉ khi đã rời điểm mốc đủ xa, để đứng yên không bị cộng dồn do nhiễu */
+function addDist(st, key, p, min) { const a = st[key]; if (!a) { st[key] = p; return 0; } const d = distM(a, p); if (d < min) return 0; st[key] = p; return d; }
+function tally(trip, st, p) {
+  trip.n++; trip.last = p[0];
+  if (p[10] !== null) { trip.ng++; trip.dg += addDist(st, 'g', [p[10], p[11]], 8); }
+  if (p[1] !== null) trip.de += addDist(st, 'e', [p[1], p[2]], 20);
+  if (p[7] !== null) st.errs.push(p[7]);
+}
+const newTrip = start => ({ id: 't' + start, name: 'Chuyến ' + dayTxt(start), start, end: null, last: start, n: 0, ng: 0, dg: 0, de: 0, med: null, nw: 0, nb: 0 });
+const newState = () => ({ g: null, e: null, errs: [] });
+
+let toastT = 0;
+function toast(txt, fn) { $('toastTxt').textContent = txt; $('toastBtn').hidden = !fn; $('toastBtn').onclick = () => { $('toast').hidden = true; fn(); }; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { $('toast').hidden = true; }, 9000); }
+
+function recNet(type, mac, name, rssi, ch, auth, t, g) {
+  if (!rec || t < rec.trip.start - 5000) return;
+  let e = rec.nets.get(mac);
+  if (!e) { rec.nets.set(mac, e = [mac, type, '', -999, ch || 0, auth || '', null, null, t, 0]); type === 'BLE' ? rec.trip.nb++ : rec.trip.nw++; }
+  if (name) e[2] = name;
+  e[9]++;
+  if (rssi > e[3]) { const p = g && !g.stale ? [g.lat, g.lon] : rec.pos; e[3] = rssi; e[8] = t; if (p) { e[6] = p[0]; e[7] = p[1]; } }
+  rec.netDirty = true;
+}
+function recPos(m) {
+  if (!rec) return;
+  const t = m.sync ? m.t : Date.now(), g = m.gps && !m.gps.stale ? m.gps : null, e = !!m.klat;
+  if (t < rec.trip.start - 5000) return;                /* tin ESP32 gửi bù từ trước khi bấm PLAY */
+  if (!e && !g) return;
+  const p = [t, e ? m.slat ?? m.klat : null, e ? m.slon ?? m.klon : null, e ? m.klat : null, e ? m.klon : null, m.ok ? 1 : 0, m.ok ? m.acc : m.kacc, m.kerr, m.spd, m.n, g?.lat, g?.lon, g?.acc].map(num);
+  rec.pos = e ? [p[1], p[2]] : [p[10], p[11]];
+  rec.buf.push(p); rec.at = Date.now();
+  tally(rec.trip, rec.st, p);
+  recDraw();
+}
+async function recFlush() {
+  if (!rec || rec.saving) return rec?.saving;
+  const r = rec, p = r.buf, k = r.k, nd = r.netDirty && (r.trip.end || Date.now() - r.netAt > 20000);
+  r.buf = []; if (p.length) r.k++;
+  if (nd) { r.netDirty = false; r.netAt = Date.now(); }
+  r.trip.med = num(pct(r.st.errs, .5));
+  return r.saving = tx(['trips', 'chunks', 'nets'], 'readwrite', (a, b, c) => { a.put(r.trip); if (p.length) b.put({ id: r.trip.id, k, p }); if (nd) c.put({ id: r.trip.id, a: [...r.nets.values()] }); })
+    .then(() => { r.fail = ''; }, e => { r.buf = p.concat(r.buf); if (nd) r.netDirty = true; r.fail = 'Không lưu được: ' + (e?.message || e); })
+    .finally(() => { r.saving = null; });
+}
+/* Chỉ một tab được ghi. Khóa tự nhả khi tab đóng. */
+const recLock = () => !navigator.locks ? Promise.resolve(() => {}) : new Promise(ok => navigator.locks.request('wd-rec', { ifAvailable: true }, l => { if (!l) { ok(null); return; } return new Promise(free => ok(free)); }));
+async function wakeOn() { try { if (rec && !wake && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch { /* máy không cho giữ màn hình sáng */ } }
+
+function recBegin(trip, free, extra = {}) {
+  rec = { trip, free, buf: [], k: 0, nets: new Map(), netDirty: false, netAt: 0, st: newState(), pos: null, at: 0, since: Date.now(), saving: null, fail: '', ...extra };
+  rec.timer = setInterval(recFlush, 5000); rec.tick = setInterval(recDraw, 1000);
+  wakeOn(); recDraw();
+}
+async function recPlay() {
+  const free = await recLock();
+  if (!free) { toast('Đang ghi ở một tab khác. Hãy bấm STOP ở tab đó trước.'); return; }
+  const trip = newTrip(Date.now());
+  try { await tx(['trips'], 'readwrite', a => a.put(trip)); } catch (e) { free(); toast('Trình duyệt không cho lưu dữ liệu (có thể đang ở chế độ ẩn danh), nên chưa ghi được.'); return; }
+  navigator.storage?.persist?.().catch(() => {});
+  recBegin(trip, free);
+}
+async function recStop() {
+  const r = rec, t = r.trip;
+  clearInterval(r.timer); clearInterval(r.tick);
+  await r.saving; t.end = Date.now(); r.netDirty = r.nets.size > 0;
+  await recFlush();
+  if (r.fail) { t.end = null; r.timer = setInterval(recFlush, 5000); r.tick = setInterval(recDraw, 1000); toast(r.fail + '. Dữ liệu vẫn đang giữ trên trang, hãy thử STOP lại.'); recDraw(); return; }
+  rec = null; r.free(); wake?.release().catch(() => {});
+  recDraw(); hText = null;
+  if (!t.n) { await delTrip(t.id); toast('Chưa nhận được vị trí nào nên không lưu chuyến này. Kiểm tra ESP32 đã có mạng chưa.'); }
+  else toast(`Đã lưu ${t.n} điểm, ${kmTxt(tripDist(t))} vào HISTORY.`, () => { location.hash = 'history/' + t.id; });
+  if (!$('hview').hidden) hLoad();
+}
+const delTrip = id => tx(['trips', 'chunks', 'nets'], 'readwrite', (a, b, c) => { a.delete(id); b.delete(ofTrip(id)); c.delete(id); });
+function recDraw() {
+  const b = $('bPlay'), on = !!rec;
+  if (b.classList.contains('on') !== on || !b.firstChild) { b.innerHTML = on ? ICO.stop + 'STOP' : ICO.play + 'PLAY'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  $('recInfo').hidden = !on;
+  if (!on) return;
+  const quiet = Date.now() - Math.max(rec.at, rec.since) > 10000;
+  $('recTime').textContent = hms(Date.now() - rec.trip.start);
+  $('recSub').textContent = rec.fail || (quiet ? 'Chưa nhận được vị trí từ ESP32' : `${rec.trip.n} điểm · ${kmTxt(tripDist(rec.trip))}`);
+}
+$('bPlay').onclick = async () => { if (recBusy) return; recBusy = true; try { await (rec ? recStop() : recPlay()); } finally { recBusy = false; } };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wakeOn(); else recFlush(); });
+addEventListener('pagehide', () => { recFlush(); });
+/* Mở lại trang khi đang ghi dở: dưới 30 phút thì ghi tiếp, lâu hơn thì chốt chuyến cũ */
+async function recInit() {
+  recDraw();
+  let open; try { open = (await tx(['trips'], 'readonly', a => a.getAll())).filter(t => t.end === null); } catch { return; }
+  if (!open.length) return;
+  const free = await recLock();
+  if (!free || rec) { free?.(); return; }
+  open.sort((a, b) => b.start - a.start);
+  let cont = null;
+  for (const t of open) {
+    if (!cont && t === open[0] && Date.now() - t.last < 1800000) { cont = t; continue; }
+    if (t.n) { t.end = t.last; await tx(['trips'], 'readwrite', a => a.put(t)); } else await delTrip(t.id);
+  }
+  if (!cont) { free(); return; }
+  const [pts, keys, nets] = [await tripPoints(cont.id), await tx(['chunks'], 'readonly', c => c.getAllKeys(ofTrip(cont.id))), await tx(['nets'], 'readonly', c => c.get(cont.id))];
+  const st = newState(); st.errs = pts.map(p => p[7]).filter(v => v !== null);
+  const map0 = new Map((nets?.a || []).map(e => [e[0], e]));
+  cont.nw = [...map0.values()].filter(e => e[1] !== 'BLE').length; cont.nb = map0.size - cont.nw;
+  recBegin(cont, free, { k: keys.length ? keys.at(-1)[1] + 1 : 0, nets: map0, st });
+  toast('Đang ghi tiếp chuyến đi còn dở.');
+}
+
+/* ---------- Trang HISTORY ---------- */
+let hTripsAll = [], hText = null, hMap = null, hL = null, hCur = null, hPts = [], hNetsArr = [], hNow = 0, hRun = 0, hIdx = -1, hSeq = 0;
+function route() {
+  const m = location.hash.match(/^#history(?:\/(t\d+))?$/), v = $('hview');
+  const was = v.hidden; v.hidden = !m;
+  if (!m) { hPause(); if (!was) map.invalidateSize(); return; }
+  drawer(false);
+  hLoad().then(() => hOpen(m[1] || null));
+}
+addEventListener('hashchange', route);
+$('bHist').onclick = () => { location.hash = 'history'; };
+$('hBack').onclick = () => { location.hash = $('hview').classList.contains('one') && matchMedia('(max-width:760px)').matches ? 'history' : ''; };
+
+async function hLoad() {
+  try { await recFlush(); hTripsAll = (await tx(['trips'], 'readonly', a => a.getAll())).sort((a, b) => b.start - a.start); }
+  catch { hTripsAll = []; $('hSum').textContent = 'Trình duyệt không cho đọc dữ liệu đã lưu.'; return; }
+  await hDrawList();
+}
+async function hDrawList() {
+  const q = $('hQ').value.trim().toLowerCase(), day = (v, add) => { if (!v) return null; const [y, m, d] = v.split('-').map(Number); return new Date(y, m - 1, d + add).getTime(); };
+  const a = day($('hFrom').value, 0), b = day($('hTo').value, 1);
+  if (q && !hText) { const all = await tx(['nets'], 'readonly', c => c.getAll()); hText = new Map(all.map(x => [x.id, x.a.map(e => (e[2] + ' ' + e[0]).toLowerCase())])); }
+  const rows = [];
+  for (const t of hTripsAll) {
+    if ((a !== null && t.start < a) || (b !== null && t.start >= b)) continue;
+    const hit = q ? (hText.get(t.id) || []).filter(x => x.includes(q)).length : 0;
+    if (q && !hit && !(t.name + ' ' + dayTxt(t.start)).toLowerCase().includes(q)) continue;
+    rows.push(`<li><button data-id="${esc(t.id)}" aria-current="${t.id === hCur?.id}"><b>${esc(t.name)}</b><span>${dayTxt(t.start)} · ${t.end === null ? '<span class="live" style="display:inline">đang ghi</span>' : hms((t.end ?? t.last) - t.start)} · ${kmTxt(tripDist(t))}</span><span>${t.n} điểm · ${t.nw} WiFi${t.med !== null ? ` · sai số trung vị ${fmt(t.med)} m` : ''}</span>${hit ? `<span>${hit} mạng khớp "${esc(q)}"</span>` : ''}</button></li>`);
+  }
+  $('hTrips').innerHTML = rows.join('') || `<li class="hempty">${hTripsAll.length ? 'Không có chuyến nào khớp.' : 'Chưa có chuyến nào. Ở trang chính, bấm PLAY khi bắt đầu quét và STOP khi xong.'}</li>`;
+  $('hSum').textContent = hTripsAll.length ? `${rows.length} / ${hTripsAll.length} chuyến` : '';
+}
+$('hQ').oninput = $('hFrom').onchange = $('hTo').onchange = () => hDrawList();
+$('hTrips').onclick = e => { const b = e.target.closest('[data-id]'); if (b) location.hash = 'history/' + b.dataset.id; };
+
+function hInitMap() {
+  if (hMap) return;
+  hMap = L.map('hMap').setView(map.getCenter(), 15);
+  const bases = addBase(hMap), gE = L.layerGroup().addTo(hMap), gG = L.layerGroup().addTo(hMap), gN = L.layerGroup().addTo(hMap);
+  L.control.layers(bases, { [sw('var(--kf)', 'Đường đi ESP32')]: gE, [sw('var(--gps)', 'Đường đi GPS')]: gG, [sw('#888', 'WiFi đang tra')]: gN }).addTo(hMap);
+  const line = (c, w, o, g) => L.polyline([], { color: c, weight: w, opacity: o }).addTo(g);
+  const dot = (c, g) => L.circleMarker([0, 0], { radius: 8, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 });
+  hL = { gE, gG, gN, eAll: line('#e0245e', 4, .28, gE), gAll: line('#1d6fe0', 4, .28, gG), eDone: line('#e0245e', 4, .95, gE), gDone: line('#1d6fe0', 4, .95, gG), e: dot('#e0245e', gE), g: dot('#1d6fe0', gG) };
+  /* Bấm lên đường đi hoặc bản đồ: nhảy tới lúc đi qua chỗ gần nhất (trong 80 m) */
+  hMap.on('click', ev => {
+    let bi = -1, bd = 80;
+    hPts.forEach((p, i) => { for (const o of [1, 10]) if (p[o] !== null) { const d = distM([p[o], p[o + 1]], [ev.latlng.lat, ev.latlng.lng]); if (d < bd) { bd = d; bi = i; } } });
+    if (bi >= 0) hSeekTo(hPts[bi][0]);
+  });
+}
+/* Cắt đường ở chỗ mất dữ liệu quá 30 s để không vẽ đường thẳng xuyên phố */
+function hLine(o, upto) {
+  const out = []; let seg = null, lt = 0;
+  for (let i = 0; i <= upto; i++) { const p = hPts[i]; if (p[o] === null) continue; if (!seg || p[0] - lt > 30000) out.push(seg = []); seg.push([p[o], p[o + 1]]); lt = p[0]; }
+  return out;
+}
+async function hOpen(id) {
+  hPause();
+  const seq = ++hSeq, t = hTripsAll.find(x => x.id === id) || null;
+  hCur = t; $('hview').classList.toggle('one', !!t);
+  for (const b of $('hTrips').querySelectorAll('[data-id]')) b.setAttribute('aria-current', b.dataset.id === id);
+  for (const k of ['hHead', 'hMeta', 'hMap', 'hTools']) $(k).hidden = !t;
+  $('hNone').hidden = !!t;
+  if (!t) return;
+  $('hName').value = t.name; $('hDel').textContent = 'Xóa chuyến'; $('hDel').disabled = t.end === null;
+  $('hMeta').textContent = [dayTxt(t.start), t.end === null ? 'đang ghi' : hms(t.end - t.start), kmTxt(tripDist(t)) + (t.ng > t.n / 2 ? ' theo GPS' : ' theo ESP32'), `${t.n} điểm`, t.med !== null ? `sai số trung vị ${fmt(t.med)} m` : 'không có GPS để tính sai số'].join(' · ');
+  const [pts, nets] = await Promise.all([tripPoints(id), tx(['nets'], 'readonly', c => c.get(id))]);
+  if (seq !== hSeq) return;                             /* người dùng đã mở chuyến khác */
+  hPts = pts; hNetsArr = (nets?.a || []).sort((a, b) => b[3] - a[3]);
+  hInitMap(); hMap.invalidateSize(); hL.gN.clearLayers();
+  hL.eAll.setLatLngs(hLine(1, pts.length - 1)); hL.gAll.setLatLngs(hLine(10, pts.length - 1));
+  const all = pts.flatMap(p => [[p[1], p[2]], [p[10], p[11]]]).filter(p => p[0] !== null);
+  if (all.length) hMap.fitBounds(all, { padding: [30, 30], maxZoom: 17, animate: false });
+  $('hNetQ').value = ''; hDrawNets();
+  if (pts.length) hSeekTo(pts[0][0]);
+}
+const hAt = t => { let a = 0, b = hPts.length - 1; while (a < b) { const m = (a + b + 1) >> 1; hPts[m][0] <= t ? a = m : b = m - 1; } return a; };
+function hSeekTo(t) {
+  if (!hPts.length) return;
+  const t0 = hPts[0][0], t1 = hPts.at(-1)[0];
+  hNow = Math.min(t1, Math.max(t0, t));
+  const i = hAt(hNow), p = hPts[i], q = hPts[i + 1], f = q && q[0] - p[0] < 10000 ? (hNow - p[0]) / (q[0] - p[0] || 1) : 0;
+  const mid = o => p[o] === null ? null : f && q[o] !== null ? [p[o] + (q[o] - p[o]) * f, p[o + 1] + (q[o + 1] - p[o + 1]) * f] : [p[o], p[o + 1]];
+  const e = mid(1), g = mid(10);
+  e ? hL.e.setLatLng(e).addTo(hL.gE) : hL.gE.removeLayer(hL.e);
+  g ? hL.g.setLatLng(g).addTo(hL.gG) : hL.gG.removeLayer(hL.g);
+  if (i !== hIdx) {
+    hIdx = i; hL.eDone.setLatLngs(hLine(1, i)); hL.gDone.setLatLngs(hLine(10, i));
+    hL.e.setStyle({ fillOpacity: p[5] ? 1 : .4 });      /* mờ: ESP32 mất AP, đang đoán tiếp */
+    $('hT').textContent = new Date(p[0]).toLocaleTimeString('vi-VN');
+    $('hP').textContent = p[1] === null ? 'mất vị trí' : `${p[1].toFixed(6)}, ${p[2].toFixed(6)}`;
+    $('hV').textContent = p[8] === null ? '–' : (p[8] * 3.6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' km/h';
+    $('hE').textContent = p[7] === null ? '–' : fmt(p[7]) + ' m';
+    $('hA').textContent = p[9] ?? '–';
+  }
+  $('hSeek').value = t1 > t0 ? (hNow - t0) / (t1 - t0) * 1000 : 0;
+  $('hSeek').setAttribute('aria-valuetext', new Date(hNow).toLocaleTimeString('vi-VN'));
+  const c = e || g; if (hRun && c && !hMap.getBounds().pad(-.15).contains(c)) hMap.panTo(c, { animate: false });
+}
+function hPause() { cancelAnimationFrame(hRun); hRun = 0; $('hPlay').innerHTML = ICO.play; $('hPlay').setAttribute('aria-label', 'Phát lại'); }
+function hPlay() {
+  if (hPts.length < 2) return;
+  const end = hPts.at(-1)[0]; let last = performance.now();
+  if (hNow >= end) hSeekTo(hPts[0][0]);
+  const step = now => {
+    let t = hNow + Math.min(200, now - last) * $('hSpeed').value; last = now;
+    const i = hAt(hNow), q = hPts[i + 1];
+    if (q && q[0] - hPts[i][0] > 30000 && t < q[0]) t = q[0];   /* bỏ qua đoạn không có dữ liệu */
+    hSeekTo(t);
+    if (hNow >= end) hPause(); else hRun = requestAnimationFrame(step);
+  };
+  $('hPlay').innerHTML = ICO.pause; $('hPlay').setAttribute('aria-label', 'Tạm dừng');
+  hRun = requestAnimationFrame(step);
+}
+$('hPlay').onclick = () => hRun ? hPause() : hPlay();
+$('hSeek').oninput = () => { const t0 = hPts[0]?.[0], t1 = hPts.at(-1)?.[0]; if (t0) hSeekTo(t0 + (t1 - t0) * $('hSeek').value / 1000); };
+
+function hDrawNets() {
+  const q = $('hNetQ').value.trim().toLowerCase(), a = hNetsArr.map((e, i) => [e, i]).filter(([e]) => !q || (e[2] + ' ' + e[0]).toLowerCase().includes(q));
+  $('hNetSum').textContent = `WiFi và BLE trong chuyến (${hNetsArr.length})`;
+  $('hNets').innerHTML = a.slice(0, 200).map(([e, i]) => `<li><button data-i="${i}"><span class="nm">${esc(e[2] || '(không tên)')}<br><small>${esc(e[0])}</small></span><small>${esc(e[1])}<br>${+e[3]} dBm</small></button></li>`).join('')
+    + (a.length > 200 ? `<li class="note">Còn ${a.length - 200} mạng nữa, hãy gõ tên để thu hẹp.</li>` : '') || '<li class="note">Không có mạng nào khớp.</li>';
+}
+$('hNetQ').oninput = hDrawNets;
+$('hNets').onclick = ev => {
+  const b = ev.target.closest('[data-i]'); if (!b) return;
+  const e = hNetsArr[b.dataset.i]; hPause(); hL.gN.clearLayers();
+  hSeekTo(e[8]);
+  if (e[6] === null) { toast('Mạng này được thấy lúc chưa có vị trí.'); return; }
+  L.circleMarker([e[6], e[7]], { radius: 9, color: '#111', weight: 3, fillColor: '#ffd33d', fillOpacity: 1 }).addTo(hL.gN)
+    .bindPopup(`<b>${esc(e[2] || '(không tên)')}</b><br>${esc(e[0])}<br>Mạnh nhất ${+e[3]} dBm lúc ${new Date(e[8]).toLocaleTimeString('vi-VN')}`).openPopup();
+  hMap.setView([e[6], e[7]], Math.max(hMap.getZoom(), 17), { animate: false });
+  $('hMap').scrollIntoView({ block: 'nearest' });
+};
+$('hName').onchange = async () => {
+  if (!hCur) return;
+  const n = $('hName').value.trim() || 'Chuyến ' + dayTxt(hCur.start); $('hName').value = hCur.name = n;
+  if (rec?.trip.id === hCur.id) rec.trip.name = n;
+  await tx(['trips'], 'readwrite', a => a.put(hCur)); hDrawList();
+};
+$('hName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+$('hDel').onclick = async () => {
+  if ($('hDel').textContent === 'Xóa chuyến') { $('hDel').textContent = 'Bấm lần nữa để xóa hẳn'; setTimeout(() => { $('hDel').textContent = 'Xóa chuyến'; }, 4000); return; }
+  await delTrip(hCur.id); hText = null; location.hash = 'history'; toast('Đã xóa chuyến đi.');
+};
+const hFileName = ext => `chuyen_${ts(hCur.start).replace(/[-: ]/g, '')}.${ext}`;
+$('hJson').onclick = () => download(hFileName('json'), JSON.stringify({ app: 'esp32-wardriver', v: 1, trip: { ...hCur, end: hCur.end ?? hCur.last }, points: hPts, nets: hNetsArr }), 'application/json');
+$('hCsv').onclick = () => download(hFileName('csv'), PF.join(',') + '\n' + hPts.map(p => p.map(v => v ?? '').join(',')).join('\n') + '\n', 'text/csv');
+
+/* Nhập: file .json tải từ trang này, hoặc CSV vị trí (pos_*.csv, chuyen_*.csv), kèm được CSV WiGLE chọn cùng lúc */
+function csvRows(txt) { return txt.replace(/\r/g, '').split('\n').filter(Boolean).map(l => [...l.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].slice(0, -1).map(m => m[1].startsWith('"') ? m[1].slice(1, -1).replace(/""/g, '"') : m[1]).concat(l.endsWith(',') ? [''] : [])); }
+async function hSave(points, nets, name) {
+  points = points.map(p => PF.map((_, i) => num(p[i]))).filter(p => p[0] > 1e12 && (p[1] !== null || p[10] !== null)).sort((a, b) => a[0] - b[0]);
+  if (!points.length) throw new Error('không có điểm vị trí nào');
+  const t = newTrip(points[0][0]), st = newState();
+  if (hTripsAll.some(x => x.id === t.id) && rec?.trip.id === t.id) throw new Error('chuyến này đang được ghi');
+  for (const p of points) tally(t, st, p);
+  t.end = t.last; t.med = num(pct(st.errs, .5)); if (name) t.name = String(name).slice(0, 80);
+  nets = nets.map(e => [String(e[0]), e[1] === 'BLE' ? 'BLE' : 'WIFI', String(e[2] ?? ''), num(e[3]) ?? -999, num(e[4]) ?? 0, String(e[5] ?? ''), num(e[6]), num(e[7]), num(e[8]) ?? t.start, num(e[9]) ?? 1]);
+  t.nb = nets.filter(e => e[1] === 'BLE').length; t.nw = nets.length - t.nb;
+  await tx(['trips', 'chunks', 'nets'], 'readwrite', (a, b, c) => { b.delete(ofTrip(t.id)); a.put(t); b.put({ id: t.id, k: 0, p: points }); c.put({ id: t.id, a: nets }); });
+  return t;
+}
+$('hImp').onclick = () => $('hFile').click();
+$('hFile').onchange = async () => {
+  const files = [...$('hFile').files]; $('hFile').value = '';
+  let nets = new Map(), pos = [], done = [], bad = [];
+  for (const f of files) try {
+    const txt = await f.text();
+    if (/^\s*\{/.test(txt)) { const j = JSON.parse(txt); done.push(await hSave(j.points || [], j.nets || [], j.trip?.name)); continue; }
+    const rows = csvRows(txt);
+    if (/^WigleWifi/.test(txt)) {
+      for (const x of rows.slice(2)) { const r = +x[5], t = new Date(x[3].replace(' ', 'T')).getTime(), e = nets.get(x[0]); if (!e) nets.set(x[0], [x[0], x[10], x[1], r, x[4], x[2], x[6], x[7], t, 1]); else { e[9]++; if (x[1]) e[2] = x[1]; if (r > e[3]) Object.assign(e, { 3: r, 6: x[6], 7: x[7], 8: t }); } }
+      continue;
+    }
+    const h = rows[0], at = k => h.indexOf(k), old = at('gps_lat') >= 0;      /* pos_*.csv của mục Cài đặt có tên cột khác */
+    if (at('t') < 0 || at('klat') < 0) throw new Error('không phải file vị trí của trang này');
+    const c = old ? ['t', 'slat', 'slon', 'klat', 'klon', '', 'acc', 'kerr', 'spd', 'n', 'gps_lat', 'gps_lon', 'gps_acc'] : PF;
+    pos.push(rows.slice(1).map(x => { const p = c.map(k => k ? num(x[at(k)]) : 1); if (old) { p[1] ??= p[3]; p[2] ??= p[4]; p[5] = num(x[at('lat')]) === null ? 0 : 1; } return p; }));
+  } catch (e) { bad.push(f.name + ': ' + e.message); }
+  for (const p of pos) try { done.push(await hSave(p, pos.length === 1 ? [...nets.values()] : [])); } catch (e) { bad.push(e.message); }
+  if (nets.size && !pos.length) bad.push('CSV WiGLE phải chọn cùng file pos_*.csv');
+  hText = null; await hLoad();
+  toast([done.length ? `Đã nhập ${done.length} chuyến.` : '', bad.length ? 'Không nhập được: ' + bad.join('; ') + '.' : ''].filter(Boolean).join(' '));
+  if (done.length === 1) location.hash = 'history/' + done[0].id;
+};
+
 /* ---------- Xuất file ---------- */
 function download(name, text, type) {
   const a = document.createElement('a');
@@ -699,7 +1135,7 @@ function drawer(open) {
 $('bOpen').onclick = () => drawer(!$('drawer').classList.contains('open'));
 $('bClose').onclick = $('shade').onclick = () => drawer(false);
 addEventListener('keydown', e => { if (e.key === 'Escape') drawer(false); });
-addEventListener('resize', () => map.invalidateSize());
+addEventListener('resize', () => { map.invalidateSize(); hMap?.invalidateSize(); });
 
 /* ---------- Tab ---------- */
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
@@ -712,6 +1148,8 @@ $('bWifi').onclick = () => { document.querySelector('nav button[data-t=tWifi]').
 setInterval(() => { if (lastMsgAt && Date.now() - lastMsgAt > 5000) pill($('sDev'), `ESP32: im lặng ${Math.round((Date.now() - lastMsgAt) / 1000)} s`, 'bad'); }, 1000);
 addEventListener('beforeunload', e => { if (wigleRows.length) { e.preventDefault(); e.returnValue = '' } });
 connect();
+recInit();
+route();
 }
 </script>
 </body>
