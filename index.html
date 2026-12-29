@@ -1116,7 +1116,7 @@ $('hTrips').onclick = e => { const b = e.target.closest('[data-id]'); if (b) loc
 
 function hInitMap() {
   if (hMap) return;
-  hMap = L.map('hMap').setView(map.getCenter(), 15);
+  hMap = L.map('hMap').setView(map.getCenter(), 15); hMap.attributionControl.addAttribution('Đường: &copy; OpenStreetMap contributors, Overture Maps');
   const bases = addBase(hMap), g = { eL: L.layerGroup(), gL: L.layerGroup(), eD: L.layerGroup(), gD: L.layerGroup() }, gN = L.layerGroup().addTo(hMap);
   L.control.layers(bases, { [sw('#888', 'WiFi đang tra')]: gN }).addTo(hMap);
   const line = (c, w, o, g) => L.polyline([], { color: c, weight: w, opacity: o }).addTo(g);
