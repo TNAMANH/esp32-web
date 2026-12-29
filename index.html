@@ -379,6 +379,7 @@ const layersCtl = L.control.layers(baseMaps, {
   [sw('linear-gradient(90deg,var(--gps) 50%,var(--kf) 50%)', 'Vệt đường đi (GPS + ESP32)')]: trails
 }).addTo(map);
 const gpsLine = L.polyline([], { color: '#1d6fe0', weight: 4 }).addTo(trails);
+map.attributionControl.addAttribution('Đường: &copy; OpenStreetMap contributors, Overture Maps');
 const kfLine = L.polyline([], { color: '#e0245e', weight: 3 }).addTo(trails);
 const estLine = L.polyline([], { color: '#ff6a00', weight: 3, opacity: .85 }).addTo(gEst);   /* vet tho: 1 net lien nhu GPS thay vi cham day */
 const gpsNow = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#1d6fe0', fillOpacity: 1 });
@@ -394,54 +395,164 @@ function tip(mk, label, lat, lon) {
 }
 
 /* ---------- Làm mượt hiển thị (CHỈ trên web, không ảnh hưởng số đo thời gian thực của ESP32) ----------
-   1. Bám đường: chiếu vị trí Kalman lên đoạn đường OpenStreetMap gần nhất (<= 60 m), ưu tiên giữ nguyên con đường
-      đang đi (phạt 15 m khi đổi đường) để không nhảy qua lại giữa hai phố song song. Dữ liệu đường lấy miễn phí
-      từ Overpass API, bán kính 2 km quanh vị trí, tải lại khi đi xa hơn 1,2 km.
+   1. Bám đường theo cả quãng vừa đi (xem RoadNet, mmStep): các đường phải nối nhau và khớp quãng di chuyển, không chỉ gần nhất.
+      Đường đi đã vẽ được sửa lại khi có thêm điểm mới; trong LỊCH SỬ thì tính lại cả chuyến một lượt.
+      Bản đồ đường: thư mục duong/ (OpenStreetMap qua Overture Maps 2026-12-16, ô 0,02 độ, nội thành Hà Nội);
+      ngoài vùng đó thì hỏi máy chủ Overpass miễn phí của private.coffee.
    2. Trượt mượt: chấm đỏ di chuyển dần tới vị trí mới trong 0,9 s thay vì nhảy mỗi giây. */
-let snapOn = true, roads = [], roadCenter = null, roadLoading = false, prevWay = null;
+let snapOn = true;
 const kxy = lat => [111320 * Math.cos(lat * Math.PI / 180), 110574];
 const distM = (a, b) => { const [kx, ky] = kxy(a[0]); return Math.hypot((b[1] - a[1]) * kx, (b[0] - a[0]) * ky); };
-async function loadRoads(lat, lon) {
-  if (roadLoading) return;
-  roadLoading = true; roadCenter = [lat, lon];
-  const q = `[out:json][timeout:25];way(around:2000,${lat.toFixed(5)},${lon.toFixed(5)})[highway~"^(trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|footway|path|steps|track)$"];out geom;`;
-  try {
-    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) });
-    const j = await r.json(), segs = [];
-    for (const w of j.elements || []) for (let i = 1; i < (w.geometry || []).length; i++) {
-      const a = w.geometry[i - 1], b = w.geometry[i];
-      segs.push([w.id, a.lat, a.lon, b.lat, b.lon]);
-    }
-    roads = segs;
-    log(`Đã tải ${segs.length} đoạn đường OpenStreetMap để bám đường`);
-  } catch (e) {
-    log('Không tải được bản đồ đường (Overpass), tạm hiện vị trí chưa bám đường');
-    setTimeout(() => { roadCenter = null }, 60000);
-  } finally { roadLoading = false; }
-}
-let snapAt = null, snapN = 0;        /* điểm bám trước đó [lat, lon], vị trí Kalman lúc đó, số giây liên tiếp muốn đổi đường */
-function snap(lat, lon) {
-  if (!roadCenter || distM(roadCenter, [lat, lon]) > 1200) loadRoads(lat, lon);
-  if (!roads.length) return null;
-  const [kx, ky] = kxy(lat);
-  let best = null, bs = Infinity, cur = null, cd = 80;
-  for (const [id, a1, o1, a2, o2] of roads) {
-    const ax = (o1 - lon) * kx, ay = (a1 - lat) * ky, dx = (o2 - o1) * kx, dy = (a2 - a1) * ky, l2 = dx * dx + dy * dy;
-    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
-    const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(px, py), at = [lat + py / ky, lon + px / kx, id];
-    if (id === prevWay && d < cd) { cd = d; cur = at; }
-    if (d > 60) continue;
-    const sc = d + (prevWay !== null && id !== prevWay ? 15 : 0);
-    if (sc < bs) { bs = sc; best = at; }
+/* Bám đường theo cả quãng (HMM + Viterbi, Newson & Krumm 2009): mỗi giây lấy vài điểm trên các đường gần đó làm ứng viên,
+   chọn chuỗi ứng viên vừa gần vị trí Kalman, vừa đi được theo mạng đường với quãng đường khớp quãng vừa di chuyển. */
+const MM = { R: 70, K: 10, SIG: 20, BETA: 4, W: .2, JUMP: 14, DIR: 1, SVC: 1, FAR: 350 };
+class RoadNet {
+  constructor() { this.key = new Map(); this.P = []; this.adj = []; this.E = []; this.grid = new Map(); this.ways = new Set(); this.D = new Map(); this.kx = 0; }
+  node(la, lo) {
+    const k = la.toFixed(7) + ',' + lo.toFixed(7); let i = this.key.get(k);
+    if (i === undefined) { this.key.set(k, i = this.P.length); this.P.push([(lo - this.lo0) * this.kx, (la - this.la0) * 110574]); this.adj.push([]); }
+    return i;
   }
-  /* Đường khác gần hơn nhưng chấm sẽ nhảy ngang > 20 m so với quãng vừa đi: chờ 5 s liên tiếp mới đổi, để không bật qua bật lại giữa hai đường */
-  if (cur && snapAt && best?.[2] !== prevWay) {
-    const jump = best ? distM(best, snapAt.p) - distM([lat, lon], snapAt.k) : 99;
-    if (jump > 20 && ++snapN < 5) best = cur; else snapN = 0;
-  } else snapN = 0;
-  if (best) prevWay = best[2];
-  snapAt = best && { p: [best[0], best[1]], k: [lat, lon] };
-  return best;
+  xy(la, lo) { return [(lo - this.lo0) * this.kx, (la - this.la0) * 110574]; }
+  ll(x, y) { return [this.la0 + y / 110574, this.lo0 + x / this.kx]; }
+  add(id, geom, minor) {
+    if (this.ways.has(id) || geom.length < 2) return;
+    if (!this.kx) { [this.la0, this.lo0] = geom[0]; this.kx = 111320 * Math.cos(this.la0 * Math.PI / 180); }
+    this.ways.add(id);
+    let a = this.node(...geom[0]);
+    for (let i = 1; i < geom.length; i++) {
+      const b = this.node(...geom[i]); if (a === b) continue;
+      const [ax, ay] = this.P[a], [bx, by] = this.P[b], len = Math.hypot(bx - ax, by - ay), e = this.E.length;
+      this.E.push({ a, b, len, id, minor, ux: (bx - ax) / len, uy: (by - ay) / len }); this.adj[a].push([b, len, e]); this.adj[b].push([a, len, e]);
+      const n = Math.ceil(len / 50); let last;
+      for (let s = 0; s <= n; s++) { const g = Math.floor((ax + (bx - ax) * s / n) / 100) + ',' + Math.floor((ay + (by - ay) * s / n) / 100); if (g !== last) { let c = this.grid.get(g); if (!c) this.grid.set(g, c = new Set()); c.add(e); last = g; } }
+      a = b;
+    }
+    this.D.clear();
+  }
+  /* điểm gần nhất trên từng con đường (mỗi đường lấy tối đa 1 điểm), gần trước xa sau */
+  cand(x, y, R, K) {
+    const best = new Map(), gx = Math.floor(x / 100), gy = Math.floor(y / 100), seen = new Set();
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const e of this.grid.get((gx + i) + ',' + (gy + j)) || []) {
+      if (seen.has(e)) continue; seen.add(e);
+      const s = this.E[e], [ax, ay] = this.P[s.a], o = Math.max(0, Math.min(s.len, (x - ax) * s.ux + (y - ay) * s.uy)), px = ax + o * s.ux, py = ay + o * s.uy, d = Math.hypot(px - x, py - y);
+      if (d <= R && !(best.get(s.id)?.d <= d)) best.set(s.id, { e, o, x: px, y: py, d });
+    }
+    return [...best.values()].sort((a, b) => a.d - b.d).slice(0, K);
+  }
+  /* khoảng cách theo mạng đường từ một nút, tới FAR mét (Dijkstra, nhớ lại kết quả) */
+  from(n) {
+    let r = this.D.get(n); if (r) return r;
+    r = new Map([[n, [0, -1]]]); const q = [[0, n]], done = new Set();
+    const push = v => { let i = q.push(v) - 1; while (i) { const p = (i - 1) >> 1; if (q[p][0] <= v[0]) break; q[i] = q[p]; i = p; } q[i] = v; };
+    const pop = () => { const t = q[0], v = q.pop(); if (q.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= q.length) break; if (c + 1 < q.length && q[c + 1][0] < q[c][0]) c++; if (q[c][0] >= v[0]) break; q[i] = q[c]; i = c; } q[i] = v; } return t; };
+    while (q.length) {
+      const [d, u] = pop(); if (done.has(u)) continue; done.add(u);
+      for (const [v, l] of this.adj[u]) { const nd = d + l; if (nd <= MM.FAR && !(r.get(v)?.[0] <= nd)) { r.set(v, [nd, u]); push([nd, v]); } }
+    }
+    if (this.D.size > 3000) this.D.clear();
+    this.D.set(n, r); return r;
+  }
+  /* quãng đường giữa hai điểm trên mạng; via = các nút đi qua (khi want) */
+  route(p, q, want) {
+    if (p.e === q.e) return want ? [] : Math.abs(p.o - q.o);
+    const a = this.E[p.e], b = this.E[q.e]; let best = Infinity, bu, bv;
+    for (const [u, du] of [[a.a, p.o], [a.b, a.len - p.o]]) { const r = this.from(u); for (const [v, dv] of [[b.a, q.o], [b.b, b.len - q.o]]) { const m = r.get(v); if (m && du + m[0] + dv < best) { best = du + m[0] + dv; bu = u; bv = v; } } }
+    if (!want) return best;
+    if (best === Infinity) return null;
+    const r = this.from(bu), out = []; for (let n = bv; n !== -1; n = r.get(n)[1]) out.push(n);
+    return out.reverse();
+  }
+}
+/* Một bước Viterbi. prev = { c: ứng viên, s: điểm phạt tích lũy, b: ứng viên trước tốt nhất, x, y } */
+function mmStep(net, prev, x, y, hd) {
+  const c = net.cand(x, y, MM.R, MM.K); if (!c.length) return null;
+  const mv = prev ? Math.hypot(x - prev.x, y - prev.y) : 0, s = [], b = [];
+  const lo = prev ? Math.min(...prev.s) : 0;
+  c.forEach((q, i) => {
+    const E = net.E[q.e]; let em = MM.W * (q.d * q.d / (2 * MM.SIG * MM.SIG) + (E.minor ? MM.SVC : 0));
+    if (hd) em += MM.W * MM.DIR * (1 - Math.abs(E.ux * hd[0] + E.uy * hd[1]));
+    let bs = Infinity, bj = -1;
+    if (prev) prev.c.forEach((p, j) => {
+      if (prev.s[j] - lo >= bs) return;
+      const r = net.route(p, q), t = prev.s[j] - lo + Math.min(MM.JUMP, Math.abs(r - Math.hypot(q.x - p.x, q.y - p.y)) / MM.BETA + Math.max(0, r - mv - 5) / MM.BETA * .5);
+      if (t < bs) { bs = t; bj = j; }
+    }); else bs = 0;
+    s.push(bs + em); b.push(bj);
+  });
+  return { c, s, b, x, y };
+}
+const mmBest = st => st.s.indexOf(Math.min(...st.s));
+/* Lần ngược từ trạng thái cuối: chuỗi ứng viên hợp lý nhất (null = không có đường gần) */
+function mmTrace(S) {
+  const out = Array(S.length).fill(null); let j = -1;
+  for (let i = S.length - 1; i >= 0; i--) { if (!S[i]) { j = -1; continue; } if (j < 0) j = mmBest(S[i]); out[i] = S[i].c[j]; j = S[i].b[j]; }
+  return out;
+}
+/* Các điểm phải đi qua trên mạng đường giữa hai ứng viên; null = không nối được */
+const mmVia = (net, p, q) => net.route(p, q, true)?.map(n => net.ll(...net.P[n])) ?? null;
+/* Cả chuyến: trả về ứng viên tốt nhất cho từng bước (null = không có đường gần) */
+function mmAll(net, pts) {
+  const S = []; let prev = null;
+  for (const p of pts) { const st = p && mmStep(net, prev, p[0], p[1], p[2]); S.push(st); prev = st || null; }
+  return mmTrace(S);
+}
+
+const net = new RoadNet(), roadT = new Map();       /* ô đường: 'y_x' -> { p: đang tải, ok, n: số lần lỗi, at: lúc được thử lại } */
+const ROAD_BOX = [1045, 1056, 5285, 5297];          /* các ô có sẵn trong duong/ */
+async function roadFetch(y, x) {
+  if (y >= ROAD_BOX[0] && y <= ROAD_BOX[1] && x >= ROAD_BOX[2] && x <= ROAD_BOX[3]) {
+    const r = await fetch(`duong/${y}_${x}.json`); if (!r.ok) throw new Error('HTTP ' + r.status);
+    for (const [id, minor, ...d] of await r.json()) {
+      let la = 0, lo = 0; const g = [];
+      for (let i = 0; i < d.length; i += 2) g.push([(la += d[i]) / 1e6, (lo += d[i + 1]) / 1e6]);
+      net.add(id, g, minor);
+    }
+    return;
+  }
+  const q = `[out:json][timeout:25];way(${y / 50},${x / 50},${(y + 1) / 50},${(x + 1) / 50})[highway~"^(trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|footway|path|steps|track)$"];out tags geom;`;
+  const r = await fetch('https://overpass.private.coffee/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  for (const w of (await r.json()).elements || []) net.add('w' + w.id, (w.geometry || []).map(p => [p.lat, p.lon]), /service|pedestrian|footway|path|steps|track/.test(w.tags?.highway) ? 1 : 0);
+}
+/* Tải các ô đường quanh một điểm (bán kính m); lỗi thì thử lại sau 5, 10, 20... tối đa 60 s, vẫn dùng các ô đã có */
+function roadsNear(lat, lon, m) {
+  const [kx, ky] = kxy(lat), a = [];
+  for (let y = Math.floor((lat - m / ky) * 50); y <= Math.floor((lat + m / ky) * 50); y++) for (let x = Math.floor((lon - m / kx) * 50); x <= Math.floor((lon + m / kx) * 50); x++) {
+    const k = y + '_' + x; let c = roadT.get(k); if (!c) roadT.set(k, c = { n: 0, at: 0 });
+    if (!c.ok && !c.p && Date.now() >= c.at) c.p = roadFetch(y, x).then(() => { c.ok = true; }, e => {
+      c.at = Date.now() + Math.min(60, 5 * 2 ** c.n++) * 1000; if (c.n === 1) log(`Không tải được bản đồ đường ô ${k} (${e.message}), sẽ thử lại`);
+    }).finally(() => { c.p = null; });
+    if (c.p) a.push(c.p);
+  }
+  return Promise.all(a);
+}
+/* Hướng đi (vectơ đơn vị) từ 4 vị trí trước, null khi mới đi dưới 12 m */
+const headOf = (x, y, o) => { const d = o ? Math.hypot(x - o[0], y - o[1]) : 0; return d > 12 ? [(x - o[0]) / d, (y - o[1]) / d] : null; };
+let mmS = [], trail = [], snapT = null;             /* trạng thái Viterbi gần đây; đường đã vẽ xong; giờ của tin trước */
+function mmPath(cs) {
+  const out = []; let seg = null, l = null;
+  for (const c of cs) {
+    const v = l && mmVia(net, l, c);
+    if (!l || (!v && Math.hypot(c.x - l.x, c.y - l.y) > 60)) out.push(seg = []);
+    if (v) seg.push(...v); seg.push(net.ll(c.x, c.y)); l = c;
+  }
+  return out;
+}
+function snapReset() { if (mmS.length) trail.push(...mmPath(mmTrace(mmS))); mmS = []; snapT = null; }
+/* Một tin vị trí mới: trả về [lat, lon] trên đường, hoặc null khi không có đường nào gần */
+function snap(lat, lon, t, isStill) {
+  roadsNear(lat, lon, 800);
+  if (!net.P.length) return null;
+  if (snapT !== null && (t < snapT || t - snapT > 15000)) snapReset();
+  snapT = t;
+  const [x, y] = net.xy(lat, lon), p = mmS.at(-1), at = st => { const c = st.c[mmBest(st)]; return net.ll(c.x, c.y); };
+  if (isStill && p && Math.hypot(x - p.x, y - p.y) < 3) return at(p);
+  const o = mmS.at(-4) || mmS[0], st = mmStep(net, p, x, y, headOf(x, y, o && [o.x, o.y]));
+  if (!st) { snapReset(); return null; }
+  mmS.push(st);
+  if (mmS.length > 120) { trail.push(...mmPath(mmTrace(mmS).slice(0, 61))); mmS.splice(0, 60); }
+  return at(st);
 }
 let dispPos = null, anim = 0;
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -565,10 +676,11 @@ function onPos(m) {
   if (m.ok) { kfNow.setStyle({ fillOpacity: 1, opacity: 1, dashArray: null }); accCircle.setStyle({ dashArray: null, fillOpacity: .08 }); }
   if (m.ok && m.klat) {
     kfRawLine.addLatLng([m.klat, m.klon]);
-    const sn = snapOn ? snap(m.klat, m.klon) : null;
+    const sn = snapOn ? snap(m.klat, m.klon, m.t ?? Date.now(), m.still) : null;
     const shown = sn ? [sn[0], sn[1]] : [m.klat, m.klon];
     if (sn) { m.slat = +sn[0].toFixed(7); m.slon = +sn[1].toFixed(7); }
-    kfLine.addLatLng(shown);
+    if (sn) kfLine.setLatLngs([...trail, ...mmPath(mmTrace(mmS))]);
+    else { const l = trail.at(-1); l?.raw ? l.push(shown) : trail.push(Object.assign([shown], { raw: true })); kfLine.setLatLngs(trail); }
     glideTo(shown);
     accCircle.setLatLng([m.klat, m.klon]).setRadius(m.acc || 30).addTo(gKf);
     tip(kfNow, 'ESP32', shown[0], shown[1]);
@@ -968,7 +1080,7 @@ async function recInit() {
 }
 
 /* ---------- Trang HISTORY ---------- */
-let hTripsAll = [], hText = null, hMap = null, hL = null, hCur = null, hPts = [], hRaw = [], hNetsArr = [], hNow = 0, hRun = 0, hIdx = -1, hSeq = 0;
+let hTripsAll = [], hText = null, hMap = null, hL = null, hCur = null, hPts = [], hVia = [], hRaw = [], hNetsArr = [], hNow = 0, hRun = 0, hIdx = -1, hSeq = 0;
 function route() {
   const m = location.hash.match(/^#history(?:\/(t\d+))?$/), v = $('hview');
   const was = v.hidden; v.hidden = !m;
@@ -1044,7 +1156,8 @@ function hLine(o, upto) {
   for (let i = 0; i <= upto; i++) {
     const p = hPts[i]; if (p[o] === null) continue;
     const dt = l ? p[0] - l[0] : Infinity;
-    if (dt > 30000 || (dt > 5000 && distM([p[o], p[o + 1]], [l[o], l[o + 1]]) > 60)) out.push(seg = []);
+    if (dt > 30000 || ((dt > 5000 || (o === 1 && hVia[i] === null)) && distM([p[o], p[o + 1]], [l[o], l[o + 1]]) > 60)) out.push(seg = []);
+    else if (o === 1 && hVia[i]) seg.push(...hVia[i]);
     seg.push([p[o], p[o + 1]]); l = p;
   }
   return out;
@@ -1061,7 +1174,7 @@ async function hOpen(id) {
   $('hMeta').textContent = [dayTxt(t.start), t.end === null ? 'đang ghi' : hms(t.end - t.start), kmTxt(tripDist(t)) + (t.ng > t.n / 2 ? ' theo GPS' : ' theo ESP32'), `${t.n} điểm`, t.med !== null ? `sai số trung vị ${fmt(t.med)} m` : 'không có GPS để tính sai số', ...(Array.isArray(t.rst) && t.rst.length ? [`ESP32 khởi động lại ${t.rst.length} lần (${[...new Set(t.rst.map(r => RST[r[1]] || String(r[1])))].join(', ')})`] : [])].join(' · ');
   const [pts, nets] = await Promise.all([tripPoints(id), tx(['nets'], 'readonly', c => c.get(id))]);
   if (seq !== hSeq) return;                             /* người dùng đã mở chuyến khác */
-  hRaw = pts; hPts = hClean(pts); hNetsArr = (nets?.a || []).sort((a, b) => b[3] - a[3]);
+  hRaw = pts; hPts = hClean(pts); hVia = []; hNetsArr = (nets?.a || []).sort((a, b) => b[3] - a[3]);
   hInitMap(); hMap.invalidateSize(); hL.gN.clearLayers();
   hL.eAll.setLatLngs(hLine(1, hPts.length - 1)); hL.gAll.setLatLngs(hLine(10, hPts.length - 1));
   for (const [o, ks] of [[1, ['eL', 'eD']], [10, ['gL', 'gD']]]) { const none = !pts.some(p => p[o] !== null); for (const k of ks) { hTick(k).disabled = none; hTick(k).parentNode.title = none ? 'Chuyến này không có dữ liệu ' + (o === 1 ? 'vị trí ESP32' : 'GPS') : ''; } }
@@ -1069,6 +1182,34 @@ async function hOpen(id) {
   if (all.length) hMap.fitBounds(all, { padding: [30, 30], maxZoom: 17, animate: false });
   $('hNetQ').value = ''; hDrawNets();
   if (pts.length) hSeekTo(pts[0][0]);
+  if (snapOn) hRoad(seq);
+}
+/* Bám đường lại cả chuyến một lượt (biết cả điểm trước lẫn điểm sau nên đúng hơn lúc đang đi). Dữ liệu đã lưu giữ nguyên. */
+async function hRoad(seq) {
+  const ix = []; hPts.forEach((p, i) => { if (p[1] !== null && p[3] !== null) ix.push(i); });
+  const seen = new Set(), w = [];
+  for (const i of ix) { const p = hPts[i], k = Math.round(p[3] * 500) + '_' + Math.round(p[4] * 500); if (!seen.has(k)) { seen.add(k); w.push(roadsNear(p[3], p[4], 250)); } }
+  await Promise.all(w);
+  if (seq !== hSeq || !net.P.length) return;
+  const X = [], at = [];
+  ix.forEach((i, n) => {
+    const p = hPts[i], xy = net.xy(p[3], p[4]);
+    if (n && p[0] - hPts[ix[n - 1]][0] > 15000) { X.push(null); at.push(-1); }
+    let j = n; while (j > 0 && p[0] - hPts[ix[j]][0] < 4000) j--;
+    X.push([...xy, headOf(...xy, net.xy(hPts[ix[j]][3], hPts[ix[j]][4]))]); at.push(i);
+  });
+  let l = null;
+  mmAll(net, X).forEach((c, n) => {
+    const i = at[n]; if (i < 0 || !c) { l = null; return; }
+    [hPts[i][1], hPts[i][2]] = net.ll(c.x, c.y); if (l) hVia[i] = mmVia(net, l, c); l = c;
+  });
+  hL.eAll.setLatLngs(hLine(1, hPts.length - 1)); hIdx = -1; hSeekTo(hNow);
+}
+/* Điểm ở tỉ lệ f của quãng p -> các điểm via -> q, để chấm chạy theo khúc rẽ */
+function along(p, via, q, f) {
+  const a = [p, ...via, q], d = a.slice(1).map((b, i) => distM(a[i], b)); let r = f * d.reduce((x, y) => x + y, 0), i = 0;
+  while (i < d.length - 1 && r > d[i]) r -= d[i++];
+  const k = d[i] ? Math.min(1, r / d[i]) : 0; return [a[i][0] + (a[i + 1][0] - a[i][0]) * k, a[i][1] + (a[i + 1][1] - a[i][1]) * k];
 }
 const hAt = t => { let a = 0, b = hPts.length - 1; while (a < b) { const m = (a + b + 1) >> 1; hPts[m][0] <= t ? a = m : b = m - 1; } return a; };
 function hSeekTo(t) {
@@ -1076,7 +1217,7 @@ function hSeekTo(t) {
   const t0 = hPts[0][0], t1 = hPts.at(-1)[0];
   hNow = Math.min(t1, Math.max(t0, t));
   const i = hAt(hNow), p = hPts[i], q = hPts[i + 1], f = q && q[0] - p[0] < 10000 ? (hNow - p[0]) / (q[0] - p[0] || 1) : 0;
-  const mid = o => p[o] === null ? null : f && q[o] !== null ? [p[o] + (q[o] - p[o]) * f, p[o + 1] + (q[o + 1] - p[o + 1]) * f] : [p[o], p[o + 1]];
+  const mid = o => p[o] === null ? null : o === 1 && f && q[1] !== null && hVia[i + 1]?.length ? along([p[1], p[2]], hVia[i + 1], [q[1], q[2]], f) : f && q[o] !== null ? [p[o] + (q[o] - p[o]) * f, p[o + 1] + (q[o + 1] - p[o + 1]) * f] : [p[o], p[o + 1]];
   const e = mid(1), g = mid(10);
   e ? hL.e.setLatLng(e).addTo(hL.eD) : hL.eD.removeLayer(hL.e);
   g ? hL.g.setLatLng(g).addTo(hL.gD) : hL.gD.removeLayer(hL.g);
@@ -1206,9 +1347,9 @@ $('bPos').onclick = () => {
   download(`pos_${stamp()}.csv`, [...cols, 'gps_lat', 'gps_lon', 'gps_acc', 'gps_age_ms'].join(',') + '\n' + rows.join('\n') + '\n', 'text/csv');
 };
 $('bStat').onclick = () => download(`rt_stats_${stamp()}.json`, JSON.stringify(lastStat, null, 2), 'application/json');
-$('bClear').onclick = () => { nets.clear(); wigleRows.length = posRows.length = errs.length = 0; gpsLine.setLatLngs([]); kfLine.setLatLngs([]); kfRawLine.setLatLngs([]); dispPos = null; estLine.setLatLngs([]); apLayer.clearLayers(); drawNets(); log('Đã xóa dữ liệu trên trang'); };
+$('bClear').onclick = () => { nets.clear(); wigleRows.length = posRows.length = errs.length = 0; gpsLine.setLatLngs([]); kfLine.setLatLngs([]); trail = []; mmS = []; kfRawLine.setLatLngs([]); dispPos = null; estLine.setLatLngs([]); apLayer.clearLayers(); drawNets(); log('Đã xóa dữ liệu trên trang'); };
 $('bConn').onclick = connect;
-$('bSnap').onclick = () => { snapOn = !snapOn; prevWay = snapAt = null; snapN = 0; $('bSnap').textContent = 'Bám đường: ' + (snapOn ? 'bật' : 'tắt'); };
+$('bSnap').onclick = () => { snapOn = !snapOn; snapReset(); $('bSnap').textContent = 'Bám đường: ' + (snapOn ? 'bật' : 'tắt'); };
 $('bFollow').onclick = () => { follow = !follow; $('bFollow').textContent = 'Bản đồ đi theo: ' + (follow ? 'bật' : 'tắt'); };
 
 /* ---------- Ngăn chi tiết (phải trên máy tính, trượt từ dưới lên trên điện thoại) ---------- */
