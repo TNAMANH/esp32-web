@@ -125,6 +125,10 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
 #hName:hover,#hName:focus{border-color:var(--line)}
 #hMeta{padding:0 20px 8px;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
 #hMap{flex:1 0 auto;height:0;min-height:max(260px,42dvh)}
+#hShow{flex:none;display:flex;flex-wrap:wrap;gap:0 18px;padding:4px 14px;border:0;border-bottom:1px solid var(--line);margin:0;min-width:0}
+#hShow label{display:flex;align-items:center;gap:8px;min-height:44px;margin:0;font-size:14px;color:var(--ink);cursor:pointer}
+#hShow input{width:20px;height:20px;min-height:0;margin:0;padding:0;flex:none}
+#hShow label:has(:disabled){color:var(--mut);cursor:default}
 .hctl{flex:none;display:flex;align-items:center;gap:10px;padding:8px 12px 0}
 .hctl .btn{display:flex;align-items:center;justify-content:center;padding:8px 14px}
 #hPlay{background:var(--acc);border-color:var(--acc);color:#fff;min-width:56px}
@@ -144,6 +148,7 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
   .hlist{border-right:0}
   #hview.one .hlist,#hview:not(.one) .hdet{display:none}
   #hMeta{padding:0 14px 6px}
+  #hShow{display:grid;grid-template-columns:1fr 1fr}
   .hhead{padding:6px 6px 0}
 }
 @media (max-width:700px){#rec .btn{padding:8px 14px;font-size:14px}}
@@ -200,6 +205,12 @@ code{font-size:12px;overflow-wrap:anywhere;background:var(--line);padding:2px 4p
       <div id="hMeta" hidden></div>
       <div id="hMap" hidden></div>
       <div id="hTools" hidden>
+        <fieldset id="hShow" aria-label="Hiện trên bản đồ">
+          <label><input type="checkbox" data-l="eL" style="accent-color:#e0245e">Đường đi ESP32</label>
+          <label><input type="checkbox" data-l="gL" style="accent-color:#1d6fe0">Đường đi GPS</label>
+          <label><input type="checkbox" data-l="eD" style="accent-color:#e0245e">Chấm ESP32</label>
+          <label><input type="checkbox" data-l="gD" style="accent-color:#1d6fe0">Chấm GPS</label>
+        </fieldset>
         <div class="hctl">
           <button class="btn" id="hPlay"></button>
           <input id="hSeek" type="range" min="0" max="1000" step="any" value="0" aria-label="Thời điểm trong chuyến đi">
@@ -952,18 +963,25 @@ $('hTrips').onclick = e => { const b = e.target.closest('[data-id]'); if (b) loc
 function hInitMap() {
   if (hMap) return;
   hMap = L.map('hMap').setView(map.getCenter(), 15);
-  const bases = addBase(hMap), gE = L.layerGroup().addTo(hMap), gG = L.layerGroup().addTo(hMap), gN = L.layerGroup().addTo(hMap);
-  L.control.layers(bases, { [sw('var(--kf)', 'Đường đi ESP32')]: gE, [sw('var(--gps)', 'Đường đi GPS')]: gG, [sw('#888', 'WiFi đang tra')]: gN }).addTo(hMap);
+  const bases = addBase(hMap), g = { eL: L.layerGroup(), gL: L.layerGroup(), eD: L.layerGroup(), gD: L.layerGroup() }, gN = L.layerGroup().addTo(hMap);
+  L.control.layers(bases, { [sw('#888', 'WiFi đang tra')]: gN }).addTo(hMap);
   const line = (c, w, o, g) => L.polyline([], { color: c, weight: w, opacity: o }).addTo(g);
-  const dot = (c, g) => L.circleMarker([0, 0], { radius: 8, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 });
-  hL = { gE, gG, gN, eAll: line('#e0245e', 4, .28, gE), gAll: line('#1d6fe0', 4, .28, gG), eDone: line('#e0245e', 4, .95, gE), gDone: line('#1d6fe0', 4, .95, gG), e: dot('#e0245e', gE), g: dot('#1d6fe0', gG) };
+  const dot = c => L.circleMarker([0, 0], { radius: 8, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 });
+  hL = { ...g, gN, eAll: line('#e0245e', 4, .28, g.eL), gAll: line('#1d6fe0', 4, .28, g.gL), eDone: line('#e0245e', 4, .95, g.eL), gDone: line('#1d6fe0', 4, .95, g.gL), e: dot('#e0245e'), g: dot('#1d6fe0') };
+  hShow();
   /* Bấm lên đường đi hoặc bản đồ: nhảy tới lúc đi qua chỗ gần nhất (trong 80 m) */
   hMap.on('click', ev => {
     let bi = -1, bd = 80;
-    hPts.forEach((p, i) => { for (const o of [1, 10]) if (p[o] !== null) { const d = distM([p[o], p[o + 1]], [ev.latlng.lat, ev.latlng.lng]); if (d < bd) { bd = d; bi = i; } } });
+    hPts.forEach((p, i) => { for (const o of [1, 10]) if (p[o] !== null && hSeen(o)) { const d = distM([p[o], p[o + 1]], [ev.latlng.lat, ev.latlng.lng]); if (d < bd) { bd = d; bi = i; } } });
     if (bi >= 0) hSeekTo(hPts[bi][0]);
   });
 }
+/* Ô tích dưới bản đồ: bật tắt riêng đường đi và chấm vị trí của ESP32, GPS (nhớ cho lần sau) */
+const hTick = k => $('hShow').querySelector(`[data-l="${k}"]`);
+const hSeen = o => o === 1 ? hTick('eL').checked || hTick('eD').checked : hTick('gL').checked || hTick('gD').checked;
+for (const c of $('hShow').querySelectorAll('input')) c.checked = store.get('hs_' + c.dataset.l, '1') === '1';
+function hShow() { for (const k of ['eL', 'gL', 'eD', 'gD']) hTick(k).checked ? hL[k].addTo(hMap) : hL[k].remove(); }
+$('hShow').onchange = e => { store.set('hs_' + e.target.dataset.l, e.target.checked ? '1' : '0'); hShow(); };
 /* Cắt đường ở chỗ mất dữ liệu quá 30 s để không vẽ đường thẳng xuyên phố */
 function hLine(o, upto) {
   const out = []; let seg = null, lt = 0;
@@ -985,6 +1003,7 @@ async function hOpen(id) {
   hPts = pts; hNetsArr = (nets?.a || []).sort((a, b) => b[3] - a[3]);
   hInitMap(); hMap.invalidateSize(); hL.gN.clearLayers();
   hL.eAll.setLatLngs(hLine(1, pts.length - 1)); hL.gAll.setLatLngs(hLine(10, pts.length - 1));
+  for (const [o, ks] of [[1, ['eL', 'eD']], [10, ['gL', 'gD']]]) { const none = !pts.some(p => p[o] !== null); for (const k of ks) { hTick(k).disabled = none; hTick(k).parentNode.title = none ? 'Chuyến này không có dữ liệu ' + (o === 1 ? 'vị trí ESP32' : 'GPS') : ''; } }
   const all = pts.flatMap(p => [[p[1], p[2]], [p[10], p[11]]]).filter(p => p[0] !== null);
   if (all.length) hMap.fitBounds(all, { padding: [30, 30], maxZoom: 17, animate: false });
   $('hNetQ').value = ''; hDrawNets();
@@ -998,8 +1017,8 @@ function hSeekTo(t) {
   const i = hAt(hNow), p = hPts[i], q = hPts[i + 1], f = q && q[0] - p[0] < 10000 ? (hNow - p[0]) / (q[0] - p[0] || 1) : 0;
   const mid = o => p[o] === null ? null : f && q[o] !== null ? [p[o] + (q[o] - p[o]) * f, p[o + 1] + (q[o + 1] - p[o + 1]) * f] : [p[o], p[o + 1]];
   const e = mid(1), g = mid(10);
-  e ? hL.e.setLatLng(e).addTo(hL.gE) : hL.gE.removeLayer(hL.e);
-  g ? hL.g.setLatLng(g).addTo(hL.gG) : hL.gG.removeLayer(hL.g);
+  e ? hL.e.setLatLng(e).addTo(hL.eD) : hL.eD.removeLayer(hL.e);
+  g ? hL.g.setLatLng(g).addTo(hL.gD) : hL.gD.removeLayer(hL.g);
   if (i !== hIdx) {
     hIdx = i; hL.eDone.setLatLngs(hLine(1, i)); hL.gDone.setLatLngs(hLine(10, i));
     hL.e.setStyle({ fillOpacity: p[5] ? 1 : .4 });      /* mờ: ESP32 mất AP, đang đoán tiếp */
@@ -1011,7 +1030,7 @@ function hSeekTo(t) {
   }
   $('hSeek').value = t1 > t0 ? (hNow - t0) / (t1 - t0) * 1000 : 0;
   $('hSeek').setAttribute('aria-valuetext', new Date(hNow).toLocaleTimeString('vi-VN'));
-  const c = e || g; if (hRun && c && !hMap.getBounds().pad(-.15).contains(c)) hMap.panTo(c, { animate: false });
+  const c = (hSeen(1) && e) || (hSeen(10) && g); if (hRun && c && !hMap.getBounds().pad(-.15).contains(c)) hMap.panTo(c, { animate: false });
 }
 function hPause() { cancelAnimationFrame(hRun); hRun = 0; $('hPlay').innerHTML = ICO.play; $('hPlay').setAttribute('aria-label', 'Phát lại'); }
 function hPlay() {
