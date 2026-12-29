@@ -419,20 +419,28 @@ async function loadRoads(lat, lon) {
     setTimeout(() => { roadCenter = null }, 60000);
   } finally { roadLoading = false; }
 }
+let snapAt = null, snapN = 0;        /* điểm bám trước đó [lat, lon], vị trí Kalman lúc đó, số giây liên tiếp muốn đổi đường */
 function snap(lat, lon) {
   if (!roadCenter || distM(roadCenter, [lat, lon]) > 1200) loadRoads(lat, lon);
   if (!roads.length) return null;
   const [kx, ky] = kxy(lat);
-  let best = null, bs = Infinity;
+  let best = null, bs = Infinity, cur = null, cd = 80;
   for (const [id, a1, o1, a2, o2] of roads) {
     const ax = (o1 - lon) * kx, ay = (a1 - lat) * ky, dx = (o2 - o1) * kx, dy = (a2 - a1) * ky, l2 = dx * dx + dy * dy;
     const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
-    const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(px, py);
+    const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(px, py), at = [lat + py / ky, lon + px / kx, id];
+    if (id === prevWay && d < cd) { cd = d; cur = at; }
     if (d > 60) continue;
     const sc = d + (prevWay !== null && id !== prevWay ? 15 : 0);
-    if (sc < bs) { bs = sc; best = [lat + py / ky, lon + px / kx, id]; }
+    if (sc < bs) { bs = sc; best = at; }
   }
+  /* Đường khác gần hơn nhưng chấm sẽ nhảy ngang > 20 m so với quãng vừa đi: chờ 5 s liên tiếp mới đổi, để không bật qua bật lại giữa hai đường */
+  if (cur && snapAt && best?.[2] !== prevWay) {
+    const jump = best ? distM(best, snapAt.p) - distM([lat, lon], snapAt.k) : 99;
+    if (jump > 20 && ++snapN < 5) best = cur; else snapN = 0;
+  } else snapN = 0;
   if (best) prevWay = best[2];
+  snapAt = best && { p: [best[0], best[1]], k: [lat, lon] };
   return best;
 }
 let dispPos = null, anim = 0;
@@ -580,8 +588,15 @@ function onPos(m) {
   recPos(m);
 }
 
+const RST = { POWERON: 'mới cấp điện', BROWNOUT: 'sụt nguồn', PANIC: 'lỗi chương trình', INT_WDT: 'treo ngắt', TASK_WDT: 'tác vụ bị treo', WDT: 'watchdog', SW: 'tự khởi động lại', EXT: 'nút RST', USB: 'cổng USB' };
+let lastBoot = null;
 function onStat(m) {
   lastStat = m;
+  if (m.boots && m.boots !== lastBoot) {               /* ESP32 vừa khởi động lại (hoặc trang vừa mở) */
+    log(`ESP32: lần khởi động ${m.boots}, lý do: ${RST[m.rst] || m.rst}`);
+    if (rec && lastBoot !== null) (rec.trip.rst ||= []).push([Date.now(), m.rst, m.boots]);
+    lastBoot = m.boots;
+  }
   if (m.ip && m.ip !== '0.0.0.0' && m.ip !== devIp) { devIp = m.ip; log('IP của ESP32: ' + m.ip); }
   $('vSweep').textContent = fmt(m.sweep_ms);
   $('vMiss').textContent = (m.tasks || []).reduce((a, t) => a + t.miss, 0);
@@ -840,9 +855,27 @@ function recNet(type, mac, name, rssi, ch, auth, t, g) {
   if (rssi > e[3]) { const p = g && !g.stale ? [g.lat, g.lon] : rec.pos; e[3] = rssi; e[8] = t; if (p) { e[6] = p[0]; e[7] = p[1]; } }
   rec.netDirty = true;
 }
+/* ESP32 vừa khởi động lại thì chưa có giờ: m.t chỉ là số ms từ lúc bật. Giữ các điểm đó lại tới tin đầu tiên có giờ,
+   rồi suy ra giờ thật từ số thứ tự seq (mỗi giây tăng 1). Dùng giờ nhận tin thì điểm gửi bù bị trộn vào điểm mới, vẽ thành hình rẻ quạt. */
+let pend = [];
 function recPos(m) {
   if (!rec) return;
-  const t = m.sync ? m.t : Date.now(), g = m.gps && !m.gps.stale ? m.gps : null, e = !!m.klat;
+  if (!m.sync) {
+    if (pend.length && (m.t < pend.at(-1).t || pend.length >= 3600)) { log(`Bỏ ${pend.length} điểm không rõ giờ (ESP32 khởi động lại trước khi lấy được giờ)`); pend = []; }
+    pend.push({ ...m, at: Date.now() }); rec.at = Date.now(); recDraw();
+    return;
+  }
+  if (pend.length) {
+    const l = pend.at(-1), ds = m.seq - l.seq, base = m.t - ds * 1000 - l.t;
+    if (ds > 0 && ds < 3600) for (const x of pend) recAdd(x, base + x.t); else log(`Bỏ ${pend.length} điểm không rõ giờ`);
+    pend = [];
+  }
+  recAdd(m, m.t);
+}
+/* STOP khi ESP32 vẫn chưa có giờ: tin cuối coi như vừa nhận, các tin trước lùi theo đồng hồ của ESP32 */
+function recPend() { const l = pend.at(-1); for (const x of pend) recAdd(x, l.at - (l.t - x.t)); pend = []; }
+function recAdd(m, t) {
+  const g = m.gps && !m.gps.stale ? m.gps : null, e = !!m.klat;
   if (t < rec.trip.start - 5000) return;                /* tin ESP32 gửi bù từ trước khi bấm PLAY */
   if (!e && !g) return;
   const p = [t, e ? m.slat ?? m.klat : null, e ? m.slon ?? m.klon : null, e ? m.klat : null, e ? m.klon : null, m.ok ? 1 : 0, m.ok ? m.acc : m.kacc, m.kerr, m.spd, m.n, g?.lat, g?.lon, g?.acc].map(num);
@@ -866,6 +899,7 @@ const recLock = () => !navigator.locks ? Promise.resolve(() => {}) : new Promise
 async function wakeOn() { try { if (rec && !wake && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch { /* máy không cho giữ màn hình sáng */ } }
 
 function recBegin(trip, free, extra = {}) {
+  pend = [];
   rec = { trip, free, buf: [], k: 0, nets: new Map(), netDirty: false, netAt: 0, st: newState(), pos: null, at: 0, since: Date.now(), saving: null, fail: '', ...extra };
   rec.timer = setInterval(recFlush, 5000); rec.tick = setInterval(recDraw, 1000);
   wakeOn(); recDraw();
@@ -881,7 +915,7 @@ async function recPlay() {
 async function recStop() {
   const r = rec, t = r.trip;
   clearInterval(r.timer); clearInterval(r.tick);
-  await r.saving; t.end = Date.now(); r.netDirty = r.nets.size > 0;
+  recPend(); await r.saving; t.end = Date.now(); r.netDirty = r.nets.size > 0;
   await recFlush();
   if (r.fail) { t.end = null; r.timer = setInterval(recFlush, 5000); r.tick = setInterval(recDraw, 1000); toast(r.fail + '. Dữ liệu vẫn đang giữ trên trang, hãy thử STOP lại.'); recDraw(); return; }
   rec = null; r.free(); wake?.release().catch(() => {});
@@ -926,7 +960,7 @@ async function recInit() {
 }
 
 /* ---------- Trang HISTORY ---------- */
-let hTripsAll = [], hText = null, hMap = null, hL = null, hCur = null, hPts = [], hNetsArr = [], hNow = 0, hRun = 0, hIdx = -1, hSeq = 0;
+let hTripsAll = [], hText = null, hMap = null, hL = null, hCur = null, hPts = [], hRaw = [], hNetsArr = [], hNow = 0, hRun = 0, hIdx = -1, hSeq = 0;
 function route() {
   const m = location.hash.match(/^#history(?:\/(t\d+))?$/), v = $('hview');
   const was = v.hidden; v.hidden = !m;
@@ -982,10 +1016,29 @@ const hSeen = o => o === 1 ? hTick('eL').checked || hTick('eD').checked : hTick(
 for (const c of $('hShow').querySelectorAll('input')) c.checked = store.get('hs_' + c.dataset.l, '1') === '1';
 function hShow() { for (const k of ['eL', 'gL', 'eD', 'gD']) hTick(k).checked ? hL[k].addTo(hMap) : hL[k].remove(); }
 $('hShow').onchange = e => { store.set('hs_' + e.target.dataset.l, e.target.checked ? '1' : '0'); hShow(); };
-/* Cắt đường ở chỗ mất dữ liệu quá 30 s để không vẽ đường thẳng xuyên phố */
+/* Dọn điểm trước khi vẽ (dữ liệu đã lưu giữ nguyên):
+   - Chuyến ghi bằng bản cũ: điểm gửi bù mang giờ nhận tin nên lệch nhịp 1 giây và chen giữa các điểm đúng nhịp -> ẩn.
+   - Điểm bám đường bật qua bật lại giữa hai đường gần nhau -> lấy trung vị độ lệch (điểm bám - Kalman) của 11 điểm quanh nó. */
+function hClean(pts) {
+  const n = pts.length, near = (i, lo, hi) => { for (const s of [-1, 1]) for (let j = i + s; j >= 0 && j < n; j += s) { const d = Math.abs(pts[j][0] - pts[i][0]); if (d > hi) break; if (d >= lo) return true; } return false; };
+  const keep = pts.filter((p, i) => !near(i, 0, 700) || near(i, 980, 1020)), med = a => a.sort((x, y) => x - y)[a.length >> 1];
+  return keep.map((p, i) => {
+    if (p[1] === null || p[3] === null) return p;
+    const w = [];
+    for (let j = Math.max(0, i - 5); j <= Math.min(keep.length - 1, i + 5); j++) { const q = keep[j]; if (q[1] !== null && q[3] !== null && Math.abs(q[0] - p[0]) < 8000) w.push(q); }
+    const r = p.slice(); r[1] = p[3] + med(w.map(q => q[1] - q[3])); r[2] = p[4] + med(w.map(q => q[2] - q[4]));
+    return r;
+  });
+}
+/* Cắt đường ở chỗ mất dữ liệu: quá 30 s, hoặc quá 5 s mà hai đầu cách nhau hơn 60 m, để không vẽ đường thẳng xuyên phố */
 function hLine(o, upto) {
-  const out = []; let seg = null, lt = 0;
-  for (let i = 0; i <= upto; i++) { const p = hPts[i]; if (p[o] === null) continue; if (!seg || p[0] - lt > 30000) out.push(seg = []); seg.push([p[o], p[o + 1]]); lt = p[0]; }
+  const out = []; let seg = null, l = null;
+  for (let i = 0; i <= upto; i++) {
+    const p = hPts[i]; if (p[o] === null) continue;
+    const dt = l ? p[0] - l[0] : Infinity;
+    if (dt > 30000 || (dt > 5000 && distM([p[o], p[o + 1]], [l[o], l[o + 1]]) > 60)) out.push(seg = []);
+    seg.push([p[o], p[o + 1]]); l = p;
+  }
   return out;
 }
 async function hOpen(id) {
@@ -997,12 +1050,12 @@ async function hOpen(id) {
   $('hNone').hidden = !!t;
   if (!t) return;
   $('hName').value = t.name; $('hDel').textContent = 'Xóa chuyến'; $('hDel').disabled = t.end === null;
-  $('hMeta').textContent = [dayTxt(t.start), t.end === null ? 'đang ghi' : hms(t.end - t.start), kmTxt(tripDist(t)) + (t.ng > t.n / 2 ? ' theo GPS' : ' theo ESP32'), `${t.n} điểm`, t.med !== null ? `sai số trung vị ${fmt(t.med)} m` : 'không có GPS để tính sai số'].join(' · ');
+  $('hMeta').textContent = [dayTxt(t.start), t.end === null ? 'đang ghi' : hms(t.end - t.start), kmTxt(tripDist(t)) + (t.ng > t.n / 2 ? ' theo GPS' : ' theo ESP32'), `${t.n} điểm`, t.med !== null ? `sai số trung vị ${fmt(t.med)} m` : 'không có GPS để tính sai số', ...(Array.isArray(t.rst) && t.rst.length ? [`ESP32 khởi động lại ${t.rst.length} lần (${[...new Set(t.rst.map(r => RST[r[1]] || String(r[1])))].join(', ')})`] : [])].join(' · ');
   const [pts, nets] = await Promise.all([tripPoints(id), tx(['nets'], 'readonly', c => c.get(id))]);
   if (seq !== hSeq) return;                             /* người dùng đã mở chuyến khác */
-  hPts = pts; hNetsArr = (nets?.a || []).sort((a, b) => b[3] - a[3]);
+  hRaw = pts; hPts = hClean(pts); hNetsArr = (nets?.a || []).sort((a, b) => b[3] - a[3]);
   hInitMap(); hMap.invalidateSize(); hL.gN.clearLayers();
-  hL.eAll.setLatLngs(hLine(1, pts.length - 1)); hL.gAll.setLatLngs(hLine(10, pts.length - 1));
+  hL.eAll.setLatLngs(hLine(1, hPts.length - 1)); hL.gAll.setLatLngs(hLine(10, hPts.length - 1));
   for (const [o, ks] of [[1, ['eL', 'eD']], [10, ['gL', 'gD']]]) { const none = !pts.some(p => p[o] !== null); for (const k of ks) { hTick(k).disabled = none; hTick(k).parentNode.title = none ? 'Chuyến này không có dữ liệu ' + (o === 1 ? 'vị trí ESP32' : 'GPS') : ''; } }
   const all = pts.flatMap(p => [[p[1], p[2]], [p[10], p[11]]]).filter(p => p[0] !== null);
   if (all.length) hMap.fitBounds(all, { padding: [30, 30], maxZoom: 17, animate: false });
@@ -1079,8 +1132,8 @@ $('hDel').onclick = async () => {
   await delTrip(hCur.id); hText = null; location.hash = 'history'; toast('Đã xóa chuyến đi.');
 };
 const hFileName = ext => `chuyen_${ts(hCur.start).replace(/[-: ]/g, '')}.${ext}`;
-$('hJson').onclick = () => download(hFileName('json'), JSON.stringify({ app: 'esp32-wardriver', v: 1, trip: { ...hCur, end: hCur.end ?? hCur.last }, points: hPts, nets: hNetsArr }), 'application/json');
-$('hCsv').onclick = () => download(hFileName('csv'), PF.join(',') + '\n' + hPts.map(p => p.map(v => v ?? '').join(',')).join('\n') + '\n', 'text/csv');
+$('hJson').onclick = () => download(hFileName('json'), JSON.stringify({ app: 'esp32-wardriver', v: 1, trip: { ...hCur, end: hCur.end ?? hCur.last }, points: hRaw, nets: hNetsArr }), 'application/json');
+$('hCsv').onclick = () => download(hFileName('csv'), PF.join(',') + '\n' + hRaw.map(p => p.map(v => v ?? '').join(',')).join('\n') + '\n', 'text/csv');
 
 /* Nhập: file .json tải từ trang này, hoặc CSV vị trí (pos_*.csv, chuyen_*.csv), kèm được CSV WiGLE chọn cùng lúc */
 function csvRows(txt) { return txt.replace(/\r/g, '').split('\n').filter(Boolean).map(l => [...l.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].slice(0, -1).map(m => m[1].startsWith('"') ? m[1].slice(1, -1).replace(/""/g, '"') : m[1]).concat(l.endsWith(',') ? [''] : [])); }
@@ -1142,7 +1195,7 @@ $('bPos').onclick = () => {
 $('bStat').onclick = () => download(`rt_stats_${stamp()}.json`, JSON.stringify(lastStat, null, 2), 'application/json');
 $('bClear').onclick = () => { nets.clear(); wigleRows.length = posRows.length = errs.length = 0; gpsLine.setLatLngs([]); kfLine.setLatLngs([]); kfRawLine.setLatLngs([]); dispPos = null; estLine.setLatLngs([]); apLayer.clearLayers(); drawNets(); log('Đã xóa dữ liệu trên trang'); };
 $('bConn').onclick = connect;
-$('bSnap').onclick = () => { snapOn = !snapOn; prevWay = null; $('bSnap').textContent = 'Bám đường: ' + (snapOn ? 'bật' : 'tắt'); };
+$('bSnap').onclick = () => { snapOn = !snapOn; prevWay = snapAt = null; snapN = 0; $('bSnap').textContent = 'Bám đường: ' + (snapOn ? 'bật' : 'tắt'); };
 $('bFollow').onclick = () => { follow = !follow; $('bFollow').textContent = 'Bản đồ đi theo: ' + (follow ? 'bật' : 'tắt'); };
 
 /* ---------- Ngăn chi tiết (phải trên máy tính, trượt từ dưới lên trên điện thoại) ---------- */
