@@ -525,6 +525,7 @@ function onScan(m) {
   };
   for (const [mac, rssi, ch, ssid, auth] of m.w || []) add('WIFI', mac, ssid, rssi, ch, auth);
   for (const [mac, rssi, name] of m.b || []) add('BLE', mac, name, rssi, 0, '');
+  recScan(m);
   if (g) showGps(g);
   $('vAp').textContent = [...nets.values()].filter(e => e.type === 'WIFI').length;
   $('vBle').textContent = [...nets.values()].filter(e => e.type === 'BLE').length;
@@ -576,7 +577,7 @@ function onPos(m) {
   } else if (follow && m.gps && !m.gps.stale) map.panTo([m.gps.lat, m.gps.lon], { animate: false });
   apLayer.clearLayers();
   for (const [la, lo, r, src] of m.ap || []) {
-    L.circleMarker([la, lo], { radius: 4, color: '#666', weight: 1, fillColor: src === 1 ? '#009c9c' : '#999', fillOpacity: .8 }).bindTooltip(`${r} dBm · ${src === 1 ? 'server thầy' : 'bảng ESP32'}`).addTo(apLayer);
+    L.circleMarker([la, lo], { radius: 4, color: '#666', weight: 1, fillColor: src === 1 ? '#009c9c' : src === 2 ? '#e08a00' : '#999', fillOpacity: .8 }).bindTooltip(`${r} dBm · ${src === 1 ? 'server thầy' : src === 2 ? 'bản đồ tự xây' : 'bảng ESP32'}`).addTo(apLayer);
     if (m.klat) L.polyline([[la, lo], [m.klat, m.klon]], { color: '#999', weight: 1, dashArray: '3 4' }).addTo(apLayer);
   }
   if (Number.isFinite(m.kerr)) {
@@ -808,7 +809,7 @@ wifiSetCode(store.get('wd.code', ''));
    trips:  {id, name, start, end, last, n, ng, dg, de, med, nw, nb}   end = null khi đang ghi
    chunks: {id, k, p: [điểm...]}, điểm = mảng số theo thứ tự PF
    nets:   {id, a: [[mac, loại, tên, rssi mạnh nhất, kênh, bảo mật, lat, lon, lúc mạnh nhất, số lần]...]} */
-const PF = ['t', 'lat', 'lon', 'klat', 'klon', 'ok', 'acc', 'err', 'spd', 'n', 'glat', 'glon', 'gacc'];
+const PF = ['t', 'lat', 'lon', 'klat', 'klon', 'ok', 'acc', 'err', 'spd', 'n', 'glat', 'glon', 'gacc', 'rlat', 'rlon', 'still', 'nmap'];   /* rlat, rlon: vị trí thô trước Kalman; nmap: số WiFi thuộc bản đồ tự xây */
 const ICO = { play: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z"/></svg>', stop: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1.5"/></svg>', pause: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h3.5v12H3zM9.5 2H13v12H9.5z"/></svg>' };
 let dbP = null, rec = null, recBusy = false, wake = null;
 const num = v => v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v;
@@ -825,6 +826,7 @@ async function tx(stores, mode, fn) {
   return new Promise((ok, no) => { const t = d.transaction(stores, mode), q = fn(...stores.map(s => t.objectStore(s))); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error || new Error('Không ghi được dữ liệu')); });
 }
 const ofTrip = id => IDBKeyRange.bound([id, 0], [id, Infinity]);
+const tripScans = async id => (await tx(['chunks'], 'readonly', c => c.getAll(ofTrip(id)))).flatMap(c => c.s || []).sort((a, b) => a[0] - b[0]);
 const tripPoints = async id => (await tx(['chunks'], 'readonly', c => c.getAll(ofTrip(id)))).flatMap(c => c.p).sort((a, b) => a[0] - b[0]);
 
 const p2 = n => String(n).padStart(2, '0');
@@ -858,6 +860,12 @@ function recNet(type, mac, name, rssi, ch, auth, t, g) {
 /* ESP32 vừa khởi động lại thì chưa có giờ: m.t chỉ là số ms từ lúc bật. Giữ các điểm đó lại tới tin đầu tiên có giờ,
    rồi suy ra giờ thật từ số thứ tự seq (mỗi giây tăng 1). Dùng giờ nhận tin thì điểm gửi bù bị trộn vào điểm mới, vẽ thành hình rẻ quạt. */
 let pend = [];
+/* Từng lần quét kèm GPS, để sau chuyến học thêm tọa độ WiFi: [t, lat, lon, sai số GPS, 'mac-rssi mac-rssi ...'] */
+function recScan(m) {
+  const g = m.gps;
+  if (!rec || !m.sync || m.t < rec.trip.start - 5000 || !g || g.stale || !m.w?.length) return;
+  rec.sc.push([m.t, g.lat, g.lon, num(g.acc), m.w.map(([mac, r]) => mac.replace(/:/g, '') + r).join(' ')]);
+}
 function recPos(m) {
   if (!rec) return;
   if (!m.sync) {
@@ -878,7 +886,7 @@ function recAdd(m, t) {
   const g = m.gps && !m.gps.stale ? m.gps : null, e = !!m.klat;
   if (t < rec.trip.start - 5000) return;                /* tin ESP32 gửi bù từ trước khi bấm PLAY */
   if (!e && !g) return;
-  const p = [t, e ? m.slat ?? m.klat : null, e ? m.slon ?? m.klon : null, e ? m.klat : null, e ? m.klon : null, m.ok ? 1 : 0, m.ok ? m.acc : m.kacc, m.kerr, m.spd, m.n, g?.lat, g?.lon, g?.acc].map(num);
+  const p = [t, e ? m.slat ?? m.klat : null, e ? m.slon ?? m.klon : null, e ? m.klat : null, e ? m.klon : null, m.ok ? 1 : 0, m.ok ? m.acc : m.kacc, m.kerr, m.spd, m.n, g?.lat, g?.lon, g?.acc, m.ok ? m.lat : null, m.ok ? m.lon : null, m.still === undefined ? null : +m.still, m.nmap].map(num);
   rec.pos = e ? [p[1], p[2]] : [p[10], p[11]];
   rec.buf.push(p); rec.at = Date.now();
   tally(rec.trip, rec.st, p);
@@ -886,12 +894,12 @@ function recAdd(m, t) {
 }
 async function recFlush() {
   if (!rec || rec.saving) return rec?.saving;
-  const r = rec, p = r.buf, k = r.k, nd = r.netDirty && (r.trip.end || Date.now() - r.netAt > 20000);
-  r.buf = []; if (p.length) r.k++;
+  const r = rec, p = r.buf, s = r.sc, k = r.k, nd = r.netDirty && (r.trip.end || Date.now() - r.netAt > 20000);
+  r.buf = []; r.sc = []; if (p.length || s.length) r.k++;
   if (nd) { r.netDirty = false; r.netAt = Date.now(); }
   r.trip.med = num(pct(r.st.errs, .5));
-  return r.saving = tx(['trips', 'chunks', 'nets'], 'readwrite', (a, b, c) => { a.put(r.trip); if (p.length) b.put({ id: r.trip.id, k, p }); if (nd) c.put({ id: r.trip.id, a: [...r.nets.values()] }); })
-    .then(() => { r.fail = ''; }, e => { r.buf = p.concat(r.buf); if (nd) r.netDirty = true; r.fail = 'Không lưu được: ' + (e?.message || e); })
+  return r.saving = tx(['trips', 'chunks', 'nets'], 'readwrite', (a, b, c) => { a.put(r.trip); if (p.length || s.length) b.put({ id: r.trip.id, k, p, s }); if (nd) c.put({ id: r.trip.id, a: [...r.nets.values()] }); })
+    .then(() => { r.fail = ''; }, e => { r.buf = p.concat(r.buf); r.sc = s.concat(r.sc); if (nd) r.netDirty = true; r.fail = 'Không lưu được: ' + (e?.message || e); })
     .finally(() => { r.saving = null; });
 }
 /* Chỉ một tab được ghi. Khóa tự nhả khi tab đóng. */
@@ -900,7 +908,7 @@ async function wakeOn() { try { if (rec && !wake && document.visibilityState ===
 
 function recBegin(trip, free, extra = {}) {
   pend = [];
-  rec = { trip, free, buf: [], k: 0, nets: new Map(), netDirty: false, netAt: 0, st: newState(), pos: null, at: 0, since: Date.now(), saving: null, fail: '', ...extra };
+  rec = { trip, free, buf: [], sc: [], k: 0, nets: new Map(), netDirty: false, netAt: 0, st: newState(), pos: null, at: 0, since: Date.now(), saving: null, fail: '', ...extra };
   rec.timer = setInterval(recFlush, 5000); rec.tick = setInterval(recDraw, 1000);
   wakeOn(); recDraw();
 }
@@ -1132,21 +1140,26 @@ $('hDel').onclick = async () => {
   await delTrip(hCur.id); hText = null; location.hash = 'history'; toast('Đã xóa chuyến đi.');
 };
 const hFileName = ext => `chuyen_${ts(hCur.start).replace(/[-: ]/g, '')}.${ext}`;
-$('hJson').onclick = () => download(hFileName('json'), JSON.stringify({ app: 'esp32-wardriver', v: 1, trip: { ...hCur, end: hCur.end ?? hCur.last }, points: hRaw, nets: hNetsArr }), 'application/json');
+$('hJson').onclick = async () => {
+  const c = hCur, name = hFileName('json'), points = hRaw, nets = hNetsArr, scans = await tripScans(c.id);
+  download(name, JSON.stringify({ app: 'esp32-wardriver', v: 1, trip: { ...c, end: c.end ?? c.last }, points, nets, scans }), 'application/json');
+};
 $('hCsv').onclick = () => download(hFileName('csv'), PF.join(',') + '\n' + hRaw.map(p => p.map(v => v ?? '').join(',')).join('\n') + '\n', 'text/csv');
 
 /* Nhập: file .json tải từ trang này, hoặc CSV vị trí (pos_*.csv, chuyen_*.csv), kèm được CSV WiGLE chọn cùng lúc */
 function csvRows(txt) { return txt.replace(/\r/g, '').split('\n').filter(Boolean).map(l => [...l.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].slice(0, -1).map(m => m[1].startsWith('"') ? m[1].slice(1, -1).replace(/""/g, '"') : m[1]).concat(l.endsWith(',') ? [''] : [])); }
-async function hSave(points, nets, name) {
+async function hSave(points, nets, name, scans = [], rst = []) {
   points = points.map(p => PF.map((_, i) => num(p[i]))).filter(p => p[0] > 1e12 && (p[1] !== null || p[10] !== null)).sort((a, b) => a[0] - b[0]);
   if (!points.length) throw new Error('không có điểm vị trí nào');
   const t = newTrip(points[0][0]), st = newState();
   if (hTripsAll.some(x => x.id === t.id) && rec?.trip.id === t.id) throw new Error('chuyến này đang được ghi');
   for (const p of points) tally(t, st, p);
   t.end = t.last; t.med = num(pct(st.errs, .5)); if (name) t.name = String(name).slice(0, 80);
+  scans = scans.filter(x => Array.isArray(x) && typeof x[4] === 'string').map(x => [num(x[0]), num(x[1]), num(x[2]), num(x[3]), x[4]]);
+  if (Array.isArray(rst) && rst.length) t.rst = rst.filter(Array.isArray).map(r => [num(r[0]), String(r[1]), num(r[2])]);
   nets = nets.map(e => [String(e[0]), e[1] === 'BLE' ? 'BLE' : 'WIFI', String(e[2] ?? ''), num(e[3]) ?? -999, num(e[4]) ?? 0, String(e[5] ?? ''), num(e[6]), num(e[7]), num(e[8]) ?? t.start, num(e[9]) ?? 1]);
   t.nb = nets.filter(e => e[1] === 'BLE').length; t.nw = nets.length - t.nb;
-  await tx(['trips', 'chunks', 'nets'], 'readwrite', (a, b, c) => { b.delete(ofTrip(t.id)); a.put(t); b.put({ id: t.id, k: 0, p: points }); c.put({ id: t.id, a: nets }); });
+  await tx(['trips', 'chunks', 'nets'], 'readwrite', (a, b, c) => { b.delete(ofTrip(t.id)); a.put(t); b.put({ id: t.id, k: 0, p: points, s: scans }); c.put({ id: t.id, a: nets }); });
   return t;
 }
 $('hImp').onclick = () => $('hFile').click();
@@ -1155,7 +1168,7 @@ $('hFile').onchange = async () => {
   let nets = new Map(), pos = [], done = [], bad = [];
   for (const f of files) try {
     const txt = await f.text();
-    if (/^\s*\{/.test(txt)) { const j = JSON.parse(txt); done.push(await hSave(j.points || [], j.nets || [], j.trip?.name)); continue; }
+    if (/^\s*\{/.test(txt)) { const j = JSON.parse(txt); done.push(await hSave(j.points || [], j.nets || [], j.trip?.name, j.scans || [], j.trip?.rst)); continue; }
     const rows = csvRows(txt);
     if (/^WigleWifi/.test(txt)) {
       for (const x of rows.slice(2)) { const r = +x[5], t = new Date(x[3].replace(' ', 'T')).getTime(), e = nets.get(x[0]); if (!e) nets.set(x[0], [x[0], x[10], x[1], r, x[4], x[2], x[6], x[7], t, 1]); else { e[9]++; if (x[1]) e[2] = x[1]; if (r > e[3]) Object.assign(e, { 3: r, 6: x[6], 7: x[7], 8: t }); } }
